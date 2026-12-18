@@ -1,0 +1,292 @@
+package com.example.mamale.ui
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.*
+import com.example.mamale.R
+import com.example.mamale.domain.*
+
+@Composable
+fun Board(game: Game?, save: Save, nav: (Destination) -> Unit) {
+    val book = LocalBook.current
+    var dialog by rememberSaveable { mutableStateOf("") }
+    val close: Action = { dialog = "" }
+    val active = game?.current != null
+    Page(
+        if (game == null) "麻麻乐" else if (active) "第 ${game.rounds.size} 局" else "等待开局",
+        right = {
+            Link("主题") { dialog = "主题" }
+            if (game != null) Link("更多") { dialog = "更多" }
+        },
+        foot = {
+            if (game != null) {
+                if (active)
+                    Line {
+                        OutlinedButton(
+                            { nav(Destination.KONG) },
+                            Modifier.weight(1f).heightIn(min = 50.dp),
+                            shape = corners,
+                        ) {
+                            Text("记杠")
+                        }
+                        MainButton("胡牌", Modifier.weight(1.3f)) { nav(Destination.WIN) }
+                        Link("流局") { dialog = "流局" }
+                    }
+                else
+                    MainButton("开始第 ${game.rounds.size + 1} 局") {
+                        save(book.update(game, game.start())) {}
+                    }
+            }
+        },
+    ) {
+        if (game == null) {
+            Spacer(Modifier.height(20.dp))
+            Panel {
+                Box(
+                    Modifier.fillMaxWidth()
+                        .background(colors.secondaryContainer, corners)
+                        .padding(vertical = 32.dp),
+                    Alignment.Center,
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (i in listOf(1, 3, 4, 5)) Image(
+                            painterResource(avatars[i - 1]),
+                            null,
+                            Modifier.size(54.dp),
+                        )
+                    }
+                }
+                Title("今天和谁一起打？")
+                Note(if (book.rules.isEmpty()) "先建一套规则，就能开始记分。" else "选好四位玩家，排好座次，就能开场。")
+                if (book.rules.isEmpty()) MainButton("新建规则") { nav(Destination.FIRST_RULE) }
+                else MainButton("开始一场") { nav(Destination.SETUP) }
+            }
+            book.games.firstOrNull()?.let {
+                Note("上场 · ${it.created.stamp()}    ${it.rounds.size} 局")
+            }
+        } else {
+            val names = book.names(game)
+            val last = game.rounds.lastOrNull()
+            val reason =
+                when {
+                    active -> "坐庄"
+                    last == null -> "首庄"
+                    last.result?.kind == Kind.DRAW -> "流局连庄"
+                    last.dealer == game.dealer -> "连庄"
+                    else -> "接庄"
+                }
+            Line {
+                Glyph(R.drawable.ic_mml_dealer)
+                Text(
+                    names[game.dealer] + " " + reason,
+                    Modifier.weight(1f),
+                    fontWeight = FontWeight.Bold,
+                )
+                Link("底分 ${game.base} · 修改") { dialog = "底分" }
+            }
+            Scores(game, game.scores, last?.scores, if (active) "本局" else "上局", game.dealer)
+            Line {
+                Note(game.rule.name)
+                Spacer(Modifier.weight(1f))
+                Link("全部明细") { nav(Destination.DETAILS) }
+            }
+            val entry = last?.entries?.lastOrNull()
+            if (entry != null) {
+                Surface(
+                    onClick = { nav(Destination.DETAILS) },
+                    color = colors.secondaryContainer,
+                    shape = corners,
+                ) {
+                    Text(
+                        "最近  ·  " + entry.event.describe(names),
+                        Modifier.fillMaxWidth().padding(14.dp),
+                    )
+                }
+            }
+            Link("结算本场") { nav(Destination.SETTLE) }
+        }
+    }
+    if (dialog == "主题")
+        AlertDialog(
+            close,
+            title = { Text("外观主题") },
+            text = {
+                Column {
+                    listOf("跟随系统", "浅色", "深色").forEachIndexed { i, t ->
+                        Line {
+                            RadioButton(book.theme == i, { save(book.copy(theme = i), close) })
+                            Link(t) { save(book.copy(theme = i), close) }
+                        }
+                    }
+                }
+            },
+            confirmButton = { Link("返回", click = close) },
+        )
+    if (game == null) return
+    val count = game.current?.entries?.size ?: 0
+    when (dialog) {
+        "更多" ->
+            AlertDialog(
+                close,
+                title = { Text("本场信息") },
+                text = {
+                    Column(
+                        Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Note(game.created.stamp())
+                        Text(book.names(game).joinToString(" → "))
+                        Title(game.rule.name)
+                        RuleInfo(game.rule)
+                        if (active) Link("取消本局", true) { dialog = "取消" }
+                        Link("删除本场", true) { dialog = "删除" }
+                    }
+                },
+                confirmButton = { Link("返回", click = close) },
+            )
+        "流局" ->
+            Confirm("本局流局？", "保留 $count 次杠，庄家继续坐庄。", "确认流局", close) {
+                save(book.update(game, game.record(Event(Kind.DRAW, game.base))), close)
+            }
+        "取消" ->
+            Confirm("取消本局？", "撤回本局 $count 次杠，不计局数，庄家不变。", "撤回本局", close) {
+                save(book.update(game, game.cancel()), close)
+            }
+        "删除" ->
+            Confirm(
+                "永久删除本场？",
+                "${game.created.stamp()}\n${book.names(game).joinToString("、")}\n共 ${game.rounds.size} 局，${game.rounds.sumOf { it.entries.size }} 条记录。删除后无法恢复。",
+                "删除本场",
+                close,
+            ) {
+                save(book.update(game, null), close)
+            }
+        "底分" -> {
+            var base by rememberSaveable { mutableStateOf(game.base.toString()) }
+            AlertDialog(
+                close,
+                title = { Text("修改底分") },
+                text = {
+                    Column {
+                        Field("底分", base, digits = true) { base = it }
+                        Note("只影响之后的记分，已记录的分数不变。")
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        { save(book.update(game, game.copy(base = base.toInt())), close) },
+                        enabled = (base.toIntOrNull() ?: 0) > 0,
+                    ) {
+                        Text("保存")
+                    }
+                },
+                dismissButton = { Link("取消", click = close) },
+            )
+        }
+    }
+}
+
+fun Event.describe(names: List<String>) =
+    listOfNotNull(
+            source?.let { names[it] + if (kind == Kind.OPEN) "出牌" else "点炮" },
+            winners.takeIf { it.isNotEmpty() }?.joinToString("、") { names[it.seat] },
+            if (kind == Kind.DISCARD) "胡牌" else kind.label,
+        )
+        .joinToString("  ")
+
+@Composable
+fun History(show: (Game) -> Unit) {
+    val book = LocalBook.current
+    Page("历史") {
+        val past = book.games.filter { it.closed != null }
+        if (past.isEmpty()) Note("结算后的场次会保存在这里。")
+        past.forEach { g ->
+            Surface({ show(g) }, shape = corners, color = colors.surface) {
+                Column(
+                    Modifier.fillMaxWidth().padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Title(g.created.stamp())
+                    Text(book.names(g).joinToString("、"))
+                    Note("${g.rule.name}  ·  ${g.rounds.size} 局  ·  查看结算 ›")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun Summary(g: Game, back: Action, details: Action, finish: ((Game) -> Unit)? = null) {
+    val book = LocalBook.current
+    val result = remember(g) { if (g.closed == null) g.finish() else g }
+    Page(
+        if (finish == null) "已结算" else "核对结算",
+        back,
+        foot = {
+            if (finish != null) {
+                Note("结算后无法修改、删除或重开。")
+                MainButton("确认结算并锁定") { finish(result.copy(closed = System.currentTimeMillis())) }
+            }
+        },
+    ) {
+        g.current?.let {
+            Text("第 ${g.rounds.size} 局将按流局结束，保留 ${it.entries.size} 次杠。", color = colors.error)
+        }
+        Note("${g.created.stamp()} 开场  ·  共 ${g.rounds.size} 局")
+        Scores(g, g.scores, total = "最终积分")
+        Panel {
+            Title("结算方案  ·  ${result.settlement.size} 笔")
+            if (result.settlement.isEmpty()) Note("无需转账")
+            Transfers(g, result.settlement)
+        }
+        Link("逐局明细", click = details)
+        g.closed?.let { Note(it.stamp() + " 结算") }
+        Panel {
+            Title("本场规则 · " + g.rule.name)
+            Note("逆时针  " + book.names(g).joinToString(" → "))
+            RuleInfo(g.rule)
+        }
+    }
+}
+
+@Composable
+fun Details(g: Game, back: Action, edit: ((Int, Int) -> Unit)? = null) {
+    val names = LocalBook.current.names(g)
+    Page("逐局明细", back) {
+        if (g.rounds.isEmpty()) Note("尚未开局")
+        for (i in g.rounds.indices.reversed()) key(i) {
+            val r = g.rounds[i]
+            var expanded by rememberSaveable { mutableStateOf(i == g.rounds.lastIndex) }
+            Panel {
+                Line {
+                    Text(
+                        "第 ${i+1} 局 · ${names[r.dealer]}坐庄",
+                        Modifier.weight(1f),
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Link(if (expanded) "收起" else "展开") { expanded = !expanded }
+                }
+                Note(r.result?.describe(names) ?: "进行中")
+                Text(names.indices.joinToString("   ") { names[it] + " " + r.scores[it].signed() })
+                if (expanded)
+                    r.entries.forEachIndexed { j, entry ->
+                        HorizontalDivider()
+                        Line {
+                            Text(entry.event.describe(names), Modifier.weight(1f))
+                            if (edit != null) Link("更正") { edit(i, j) }
+                        }
+                        Note("底分 ${entry.event.base}")
+                        Transfers(g, entry.payments)
+                    }
+            }
+        }
+    }
+}

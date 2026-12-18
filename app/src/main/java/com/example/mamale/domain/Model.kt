@@ -1,0 +1,269 @@
+package com.example.mamale.domain
+
+import java.util.UUID
+import kotlinx.serialization.Serializable
+
+fun newId() = UUID.randomUUID().toString()
+
+@Serializable
+data class Player(
+    val id: String = newId(),
+    val name: String,
+    val avatar: Int,
+    val archived: Boolean = false,
+)
+
+@Serializable data class Option(val name: String, val times: Int = 1)
+
+@Serializable
+data class Group(
+    val name: String,
+    val multi: Boolean,
+    val required: Boolean,
+    val options: List<Option>,
+)
+
+enum class Kind(val label: String, val ends: Boolean = false) {
+    OPEN("明杠"),
+    DARK("暗杠"),
+    EXTRA("补杠"),
+    SELF("自摸", true),
+    DISCARD("点炮", true),
+    DRAW("流局", true),
+}
+
+@Serializable
+data class Rule(
+    val id: String = newId(),
+    val name: String,
+    val dealer: Int = 2,
+    val cap: Int? = null,
+    val factors: Map<Kind, Int> =
+        Kind.entries.filter { it != Kind.DRAW }.associateWith { if (it == Kind.DARK) 2 else 1 },
+    val groups: List<Group> = emptyList(),
+) {
+    fun validate() {
+        require(name.isNotBlank()) { "请填写规则名称" }
+        require(
+            dealer > 0 &&
+                (cap ?: 1) > 0 &&
+                Kind.entries.all { it == Kind.DRAW || (factors[it] ?: 0) > 0 }
+        ) {
+            "倍率必须为正整数"
+        }
+        require(groups.map { it.name }.distinct().size == groups.size) { "分类名称不能重复" }
+        groups.forEach { group ->
+            require(group.name.isNotBlank() && group.options.isNotEmpty()) { "请填写分类名并添加选项" }
+            require(
+                group.options.map { it.name }.distinct().size == group.options.size &&
+                    group.options.all { it.name.isNotBlank() && it.times > 0 }
+            ) {
+                "选项名称不能为空或重复，倍率须为正整数"
+            }
+        }
+    }
+
+    companion object {
+        fun beijing() =
+            Rule(
+                name = "北京麻将",
+                groups =
+                    listOf(
+                        Group(
+                            "基础牌型",
+                            false,
+                            true,
+                            listOf(Option("平胡"), Option("七小对", 2), Option("豪华七小对", 4)),
+                        ),
+                        Group(
+                            "附加番型",
+                            true,
+                            false,
+                            listOf("门清", "无混儿", "一条龙", "清一色", "杠开", "天胡").map { Option(it, 2) },
+                        ),
+                    ),
+            )
+    }
+}
+
+// All participant references below are seat indices in the frozen counter-clockwise order.
+@Serializable data class Winner(val seat: Int, val choices: Map<Int, Set<Int>> = emptyMap())
+
+@Serializable
+data class Event(
+    val kind: Kind,
+    val base: Int,
+    val winners: List<Winner> = emptyList(),
+    val source: Int? = null,
+)
+
+@Serializable
+data class Payment(val from: Int, val to: Int, val amount: Long, val formula: String = "")
+
+@Serializable
+data class Entry(val event: Event, val payments: List<Payment>) {
+    val delta by lazy { totals(payments) }
+}
+
+@Serializable
+data class Round(val dealer: Int, val entries: List<Entry> = emptyList()) {
+    val result
+        get() = entries.lastOrNull()?.event?.takeIf { it.kind.ends }
+
+    val next
+        get() =
+            if (result?.kind == Kind.DRAW || result?.winners?.any { it.seat == dealer } == true)
+                dealer
+            else (dealer + 1) % 4
+
+    val scores by lazy { totals(entries.flatMap { it.payments }) }
+}
+
+@Serializable
+data class Game(
+    val id: String = newId(),
+    val created: Long = System.currentTimeMillis(),
+    val seats: List<String>,
+    val first: Int,
+    val rule: Rule,
+    val base: Int = 1,
+    val rounds: List<Round> = emptyList(),
+    val closed: Long? = null,
+    val settlement: List<Payment> = emptyList(),
+) {
+    init {
+        require(seats.size == 4 && seats.distinct().size == 4 && first in 0..3 && base > 0)
+    }
+
+    val current
+        get() = rounds.lastOrNull()?.takeIf { it.result == null }
+
+    val dealer
+        get() = current?.dealer ?: rounds.lastOrNull()?.next ?: first
+
+    val scores by lazy {
+        List(4) { i -> rounds.fold(0L) { sum, r -> Math.addExact(sum, r.scores[i]) } }
+    }
+
+    private fun open() = check(closed == null) { "场次已结算" }
+
+    fun start(): Game {
+        open()
+        check(current == null)
+        return copy(rounds = rounds + Round(dealer))
+    }
+
+    fun cancel(): Game {
+        open()
+        check(current != null)
+        return copy(rounds = rounds.dropLast(1))
+    }
+
+    fun record(event: Event): Game {
+        open()
+        require(event.base == base) { "底分已更新，请重新核对" }
+        val round = checkNotNull(current)
+        val updated = round.copy(entries = round.entries + score(rule, dealer, event))
+        return copy(rounds = rounds.dropLast(1) + updated).also { it.scores }
+    }
+
+    // Removing a past terminal event must not leave two concurrent rounds.
+    fun correct(index: Int, item: Int, replacement: Event?, removeRound: Boolean = false): Game {
+        open()
+        val old = rounds[index].entries[item].event
+        require(
+            replacement == null ||
+                (replacement.base == old.base && replacement.kind.ends == old.kind.ends)
+        )
+        require(!removeRound || (old.kind.ends && replacement == null))
+        require(!old.kind.ends || replacement != null || removeRound || index == rounds.lastIndex)
+        val rebuilt = rounds.take(index).toMutableList()
+        for (i in index..rounds.lastIndex) {
+            if (i == index && removeRound) continue
+            val dealer = rebuilt.lastOrNull()?.next ?: first
+            val entries =
+                rounds[i].entries.mapIndexedNotNull { j, entry ->
+                    val event = if (i == index && j == item) replacement else entry.event
+                    event?.let { score(rule, dealer, it) }
+                }
+            rebuilt += Round(dealer, entries)
+        }
+        return copy(rounds = rebuilt).also { it.scores }
+    }
+
+    fun finish(time: Long = System.currentTimeMillis()): Game {
+        open()
+        val final = if (current == null) this else record(Event(Kind.DRAW, base))
+        return final.copy(closed = time, settlement = settle(final.scores))
+    }
+}
+
+data class PlayerStats(
+    val sessions: Int,
+    val rounds: Int,
+    val wins: Int,
+    val points: java.math.BigInteger,
+)
+
+data class Ledger(
+    val players: List<Player>,
+    val rules: List<Rule>,
+    val games: List<Game>,
+    val theme: Int = 0,
+) {
+    val active
+        get() = games.firstOrNull { it.closed == null }
+
+    val participation by lazy {
+        games.filter { it.closed != null }.flatMap { it.seats }.groupingBy { it }.eachCount()
+    }
+
+    fun stats(id: String): PlayerStats {
+        val played = games.filter { it.closed != null && id in it.seats }
+        return PlayerStats(
+            played.size,
+            played.sumOf { it.rounds.size },
+            played.sumOf { game ->
+                game.rounds.count { round ->
+                    round.result?.winners.orEmpty().any { game.seats[it.seat] == id }
+                }
+            },
+            played.sumOf { it.scores[it.seats.indexOf(id)].toBigInteger() },
+        )
+    }
+
+    fun player(id: String) = players.first { it.id == id }
+
+    fun savePlayer(p: Player): Ledger {
+        val name = p.name.trim()
+        require(name.isNotEmpty() && p.avatar in 1..30) { "请填写昵称" }
+        val conflict = players.firstOrNull { it.id != p.id && it.name == name }
+        require(conflict == null) { if (conflict?.archived == true) "昵称已在归档中" else "昵称已存在" }
+        require(!p.archived || active?.seats?.contains(p.id) != true) { "参场中不能归档" }
+        return copy(players = players.filterNot { it.id == p.id } + p.copy(name = name))
+    }
+
+    fun deletePlayer(id: String): Ledger {
+        require(games.none { id in it.seats }) { "已有场次记录，请归档" }
+        return copy(players = players.filterNot { it.id == id })
+    }
+
+    fun create(game: Game): Ledger {
+        check(active == null && game.closed == null && game.rounds.isEmpty())
+        require(game.seats.all { !player(it).archived } && game.rule in rules)
+        game.rule.validate()
+        return copy(games = listOf(game) + games)
+    }
+
+    fun update(old: Game, next: Game?): Ledger {
+        check(active == old && old.closed == null) { "场次已变化，请重新核对" }
+        require(
+            next == null ||
+                (old.id == next.id &&
+                    old.seats == next.seats &&
+                    old.rule == next.rule &&
+                    old.first == next.first)
+        )
+        return copy(games = listOfNotNull(next) + games.filterNot { it.id == old.id })
+    }
+}

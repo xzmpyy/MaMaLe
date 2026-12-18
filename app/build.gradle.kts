@@ -1,8 +1,11 @@
 plugins {
     alias(libs.plugins.android.application)
+    alias(libs.plugins.compose)
+    alias(libs.plugins.serialization)
 }
 
 android {
+    buildFeatures { compose = true }
     namespace = "com.example.mamale"
     compileSdk {
         version = release(37)
@@ -13,7 +16,7 @@ android {
         minSdk = 33
         targetSdk = 37
         versionCode = 1
-        versionName = "1.0"
+        versionName = "0.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -33,7 +36,15 @@ android {
 }
 
 dependencies {
-    implementation(libs.androidx.appcompat)
+    implementation(libs.serialization.json)
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.material)
+    implementation(libs.compose.activity)
+    implementation(libs.lifecycle.vm)
+    implementation(libs.lifecycle.runtime)
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.compose.tests)
+    debugImplementation(libs.compose.testManifest)
     implementation(libs.androidx.core.ktx)
     implementation(libs.material)
     testImplementation(libs.junit)

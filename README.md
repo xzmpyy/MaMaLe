@@ -1,14 +1,27 @@
 # 麻麻乐 · MaMaLe
 
-一部手机记录一桌麻将。持机人维护本地玩家、组织场次、记录对局，选择胡牌类型后由应用计算每个人的积分变化。无需账号或网络。
+一部手机管理一桌四人的离线麻将积分。当前版本 **0.1.0，首轮试用**。Android 13（API 33）及以上。数据保存在本机，应用无联网权限，无导入导出。卸载或清除数据会丢失记录。
 
-**当前阶段**　需求规格 v0.1 与 Android Studio 初始工程。尚无可启动界面，计分玩法待定。
+## 第一次使用
 
-- [从规格索引开始](specs/README.md) · 查看已确认需求、待定规则和迭代顺序
-- [开发约定](AGENTS.md) · 后续修改与验证流程
+1. 进入「记分 → 开始一场」，按逆时针依次新增或选择四位牌友，点击头像可调整座次。
+2. 指定首庄，核对规则和底分。创建场次后手动开始第一局。
+3. 杠牌立即记录。胡牌时选赢家、支付方式及番型。一炮多响先指定点炮者，再追加赢家。核对后确认。
+4. 流局保留杠分，取消本局撤回杠分。记错可从「全部明细 → 更正」修正。确认结算后场次永久锁定，可在历史中查看转账方案。
 
-## 打开工程
+## 工程入口
 
-用 Android Studio 打开包含 `settings.gradle.kts` 的仓库根目录，完成 Gradle 同步。当前模板使用 Kotlin、单模块 `:app`、最低 API 33、编译 API 37。首次配置构建环境可能需要下载依赖。应用运行时应完全离线。
+- [工程结构与维护](specs/engineering.md)
+- [首版需求](specs/README.md) · [计分规格](specs/scoring.md) · [验收用例](specs/acceptance.md)
+- [信息架构与页面规划](specs/information-architecture.md) · [设计规范](specs/visual-style.md) · [图形资源](specs/assets.md)
+- [后续开发约定](AGENTS.md)
 
-在 Windows PowerShell 下运行 `.\gradlew.bat testDebugUnitTest assembleDebug` 可检查单元测试和调试包构建。当前仅有模板测试。
+用 Android Studio 打开包含 settings.gradle.kts 的根目录。使用 Android Studio 的 JBR，安装 SDK 37。首次构建需要下载依赖。Windows PowerShell 下运行：
+
+```powershell
+.\gradlew.bat assembleDebug testDebugUnitTest lintDebug
+# 使用独立的空白测试模拟器
+.\gradlew.bat connectedDebugAndroidTest
+```
+
+调试包生成于 `app/build/outputs/apk/debug/app-debug.apk`。包名沿用模板 `com.example.mamale`。目前尚未配置正式签名，长期使用前先确定包名和签名，避免无法覆盖升级。
