@@ -43,7 +43,7 @@ data class Rule(
     val groups: List<Group> = emptyList(),
 ) {
     fun validate() {
-        require(name.isNotBlank()) { "请填写规则名称" }
+        require(name.isNotBlank()) { "请填写玩法名称" }
         require(
             dealer > 0 &&
                 (cap ?: 1) > 0 &&

@@ -19,9 +19,9 @@ enum class Destination(val title: String) {
     BOARD("记分"),
     PLAYERS("玩家"),
     HISTORY("历史"),
-    RULES("规则"),
+    RULES("玩法"),
     RULE_EDITOR("编辑规则"),
-    FIRST_RULE("首套规则"),
+    FIRST_RULE("首套玩法"),
     SETUP("开始一场"),
     SUMMARY("已结算"),
     PAST_DETAILS("历史明细"),
@@ -52,7 +52,7 @@ fun Mamale(vm: AppModel) {
     }
     MaterialTheme(colorScheme = if (night) dark else light) {
         Surface(Modifier.fillMaxSize(), color = colors.background) {
-            Box(Modifier.safeDrawingPadding()) {
+            Box(Modifier.fillMaxSize()) {
                 if (book != null)
                     CompositionLocalProvider(LocalBook provides book) { Workspace(book, vm::save) }
                 if (state.busy) {
@@ -113,8 +113,13 @@ internal fun Workspace(book: Ledger, save: Save) {
             else -> root()
         }
     }
+    val showNavigation = page in tabs
+    // The navigation surface draws behind the gesture bar and insets its own controls.
+    val contentInsets =
+        if (showNavigation) WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+        else WindowInsets.safeDrawing
     Column {
-        Box(Modifier.weight(1f)) {
+        Box(Modifier.weight(1f).windowInsetsPadding(contentInsets)) {
             key(page) {
                 when (page) {
                     Destination.BOARD -> Board(game, save, nav)
@@ -170,12 +175,12 @@ internal fun Workspace(book: Ledger, save: Save) {
                 }
             }
         }
-        if (page in tabs) {
+        if (showNavigation) {
             BackHandler(tab != 0 && page != Destination.PLAYERS) {
                 tab = 0
                 root()
             }
-            NavigationBar(containerColor = colors.surface, windowInsets = WindowInsets(0)) {
+            NavigationBar(containerColor = colors.surface) {
                 tabs.forEachIndexed { i, title ->
                     NavigationBarItem(
                         tab == i,

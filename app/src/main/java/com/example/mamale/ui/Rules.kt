@@ -15,7 +15,7 @@ import com.example.mamale.domain.*
 fun RuleInfo(r: Rule) {
     var show by rememberSaveable { mutableStateOf(false) }
     Note("庄家 ×${r.dealer}  ·  " + (r.cap?.let { "胡牌封顶 ×$it" } ?: "不封顶"))
-    Link(if (show) "收起规则" else "查看倍率") { show = !show }
+    Link(if (show) "收起规则" else "查看规则") { show = !show }
     if (show) {
         Text(r.factors.entries.joinToString("   ") { it.key.label + " ×" + it.value })
         r.groups.forEach { g ->
@@ -28,13 +28,13 @@ fun RuleInfo(r: Rule) {
 @Composable
 fun Rules(edit: (String) -> Unit) {
     val book = LocalBook.current
-    Page("规则", right = { Link("＋ 新建") { edit("") } }) {
-        Note(if (book.rules.isEmpty()) "请先新建规则。" else "修改只影响今后新开的场次。")
+    Page("玩法", right = { Link("＋ 新建玩法") { edit("") } }) {
+        Note(if (book.rules.isEmpty()) "请先新建玩法。" else "修改只影响今后新开的场次。")
         book.rules.forEach { r ->
             Panel {
                 Line {
                     Text(r.name, Modifier.weight(1f), fontWeight = FontWeight.Bold)
-                    Link("编辑") { edit(r.id) }
+                    Link("编辑规则") { edit(r.id) }
                 }
                 RuleInfo(r)
             }
@@ -63,11 +63,11 @@ fun RuleForm(old: Rule?, save: Save, back: Action, done: Action) {
     var leave by remember { mutableStateOf(false) }
     val valid = runCatching { r.validate() }
     Page(
-        if (old == null) "新建规则" else "编辑规则",
+        if (old == null) "新建玩法" else "编辑规则",
         { leave = true },
         foot = {
             if (valid.isFailure) Note(valid.exceptionOrNull()?.message.orEmpty())
-            MainButton("保存规则", enabled = valid.isSuccess) {
+            MainButton(if (old == null) "保存玩法" else "保存规则", enabled = valid.isSuccess) {
                 val rules =
                     if (old == null) book.rules + r
                     else book.rules.map { if (it.id == r.id) r else it }
@@ -75,7 +75,7 @@ fun RuleForm(old: Rule?, save: Save, back: Action, done: Action) {
             }
         },
     ) {
-        Field("规则名称", r.name) { update(r.copy(name = it)) }
+        Field("玩法名称", r.name) { update(r.copy(name = it)) }
         Note("所有倍率均为正整数。改动只用于之后新开的场次。")
         Panel {
             Title("胡牌与庄家")
@@ -154,10 +154,10 @@ fun RuleForm(old: Rule?, save: Save, back: Action, done: Action) {
         Link("＋ 新增分类") {
             update(r.copy(groups = r.groups + Group("", false, false, listOf(Option("")))))
         }
-        if (old != null) Link("删除规则", true) { deleting = true }
+        if (old != null) Link("删除玩法", true) { deleting = true }
     }
     if (deleting)
-        Confirm("删除规则？", "已有场次的规则不受影响。", "删除", { deleting = false }) {
+        Confirm("删除玩法？", "已有场次的规则不受影响。", "删除", { deleting = false }) {
             save(book.copy(rules = book.rules.filterNot { it.id == r.id }), back)
         }
     if (leave) Confirm("放弃修改？", "尚未保存规则。", "放弃修改", { leave = false }, back)

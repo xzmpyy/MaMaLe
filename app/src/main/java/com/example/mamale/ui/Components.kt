@@ -226,17 +226,12 @@ fun Page(
 ) {
     BackHandler(back != null) { back?.invoke() }
     Column(Modifier.fillMaxSize().imePadding()) {
+        if (back != null) Box(Modifier.padding(start = 10.dp)) { Link("‹ 返回", click = back) }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (back != null) Link("‹ 返回", click = back)
-            Text(
-                title,
-                Modifier.weight(1f),
-                fontSize = if (back == null) 26.sp else 20.sp,
-                fontWeight = FontWeight.Bold,
-            )
+            Text(title, Modifier.weight(1f), fontSize = 26.sp, fontWeight = FontWeight.Bold)
             right()
         }
         Column(

@@ -4,13 +4,19 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import com.example.mamale.R
 import com.example.mamale.domain.*
 
 @Composable
@@ -148,29 +154,149 @@ fun Players(save: Save, exit: Action) {
 }
 
 @Composable
+private fun PlayerChoice(player: Player, selected: Boolean = false, click: Action) {
+    Surface(
+        selected = selected,
+        onClick = click,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, if (selected) colors.primary else colors.outlineVariant),
+        color = if (selected) colors.primary else colors.surface,
+    ) {
+        Row(
+            Modifier.padding(start = 6.dp, end = 8.dp, top = 9.dp, bottom = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Image(painterResource(avatars[player.avatar - 1]), null, Modifier.size(22.dp))
+            Text(
+                player.name,
+                fontSize = 14.sp,
+                color = if (selected) colors.onPrimary else colors.onSurface,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SeatTable(seats: List<String>, target: Int, first: String, pick: (Int) -> Unit) {
+    val book = LocalBook.current
+    @Composable
+    fun Seat(index: Int) {
+        val id = seats[index]
+        val player = id.takeIf { it.isNotEmpty() }?.let { book.player(it) }
+        val position = listOf("下方", "右侧", "上方", "左侧")[index]
+        val next = index == target && player == null
+        val label = player?.name ?: if (next) "待入座" else "空位"
+        Column(
+            Modifier.width(80.dp)
+                .semantics { contentDescription = "$position · $label" }
+                .clickable { pick(index) }
+                .padding(vertical = 3.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            if (player == null) {
+                Box(
+                    Modifier.size(40.dp)
+                        .background(
+                            if (next) colors.primary else colors.secondaryContainer,
+                            CircleShape,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_mml_add),
+                        null,
+                        Modifier.size(20.dp),
+                        tint = if (next) colors.onPrimary else colors.onSurfaceVariant,
+                    )
+                }
+            } else {
+                Box {
+                    Face(player, 40)
+                    if (first == id)
+                        Text(
+                            "庄",
+                            Modifier.align(Alignment.BottomEnd)
+                                .offset(x = 6.dp)
+                                .background(colors.primary, CircleShape)
+                                .padding(horizontal = 4.dp),
+                            fontSize = 11.sp,
+                            lineHeight = 17.sp,
+                            color = colors.onPrimary,
+                        )
+                }
+            }
+            Text(
+                label,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                color =
+                    if (player != null) colors.onSurface
+                    else if (next) colors.primary else colors.onSurfaceVariant,
+            )
+        }
+    }
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Seat(2)
+        Row(
+            Modifier.fillMaxWidth().widthIn(max = 340.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            Seat(3)
+            Box(
+                Modifier.weight(1f, false)
+                    .width(114.dp)
+                    .height(82.dp)
+                    .background(colors.primary, corners)
+                    .padding(5.dp)
+                    .border(1.dp, colors.onPrimary.copy(alpha = .38f), RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        painterResource(R.drawable.ic_mml_rotate),
+                        null,
+                        Modifier.size(24.dp),
+                        tint = colors.onPrimary,
+                    )
+                    Text("逆时针", fontSize = 13.sp, color = colors.onPrimary)
+                }
+            }
+            Seat(1)
+        }
+        Seat(0)
+    }
+}
+
+@Composable
 fun CreateGame(save: Save, back: Action) {
     val book = LocalBook.current
-    var seats by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    var seats by rememberSaveable { mutableStateOf(List(4) { "" }) }
+    var target by rememberSaveable { mutableIntStateOf(0) }
+    val count = seats.count { it.isNotEmpty() }
+    fun place(id: String) {
+        if (seats[target].isNotEmpty() || id in seats) return
+        val filled = seats.mapIndexed { index, current -> if (index == target) id else current }
+        seats = filled
+        target = (1..4).map { (target + it) % 4 }.firstOrNull { filled[it].isEmpty() } ?: 0
+    }
     var first by rememberSaveable { mutableStateOf("") }
     var rule by rememberSaveable { mutableStateOf(book.rules.singleOrNull()?.id.orEmpty()) }
     var base by rememberSaveable { mutableStateOf("1") }
     var add by rememberSaveable { mutableStateOf(false) }
     var swap by rememberSaveable { mutableStateOf("") }
     val chosen = book.rules.find { it.id == rule }
-    val error =
-        when {
-            seats.size < 4 -> "还差 ${4-seats.size} 位玩家"
-            first !in seats -> "请选择首庄"
-            chosen == null -> "请选择规则"
-            (base.toIntOrNull() ?: 0) < 1 -> "底分须为正整数"
-            else -> ""
-        }
+    val canCreate =
+        count == 4 && first in seats && chosen != null && (base.toIntOrNull() ?: 0) > 0
     Page(
         "开始一场",
         back,
         foot = {
-            if (error.isNotEmpty()) Note(error)
-            MainButton("创建场次", enabled = error.isEmpty()) {
+            MainButton("创建场次", enabled = canCreate) {
                 save(
                     book.create(
                         Game(
@@ -187,71 +313,56 @@ fun CreateGame(save: Save, back: Action) {
     ) {
         Panel {
             Line {
-                Title("逆时针选人")
+                Title("安排座次")
                 Spacer(Modifier.weight(1f))
-                Note("${seats.size} / 4")
+                Note("${count} / 4")
             }
-            Note("从任意一人开始，依次选择。点头像可换座或移除。")
-            Line {
-                for (i in 0..3) {
-                    val id = seats.getOrNull(i)
-                    Column(
-                        Modifier.weight(1f)
-                            .clickable(enabled = id != null) { swap = id.orEmpty() }
-                            .padding(4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        if (id != null) {
-                            Face(book.player(id), 44)
-                            Text(book.player(id).name)
-                        } else
-                            Box(
-                                Modifier.size(44.dp).background(colors.secondaryContainer, corners),
-                                Alignment.Center,
-                            ) {
-                                Text("${i+1}")
-                            }
-                    }
-                }
+            SeatTable(seats, target, first) { i ->
+                if (seats[i].isEmpty()) target = i else swap = seats[i]
             }
-            if (seats.size < 4) {
+            Note(if (count < 4) "点下方玩家入座，也可先点空位指定位置。" else "点桌边头像可换座或移除。")
+            HorizontalDivider(color = colors.outlineVariant)
+            if (count < 4) {
                 Choices {
                     book.players
                         .filter { !it.archived && it.id !in seats }
                         .sortedByDescending { (book.participation[it.id] ?: 0) }
-                        .forEach { p -> Choose(p.name, false) { seats = ArrayList(seats + p.id) } }
+                        .forEach { p -> PlayerChoice(p) { place(p.id) } }
                 }
                 Link("＋ 新增玩家") { add = true }
             } else {
                 Title("谁先坐庄？")
                 Choices {
-                    seats.forEach { id -> Choose(book.player(id).name, id == first) { first = id } }
+                    seats.forEach { id ->
+                        PlayerChoice(book.player(id), id == first) { first = id }
+                    }
                 }
             }
         }
         Panel {
-            Title("本场规则")
+            Title("本场玩法")
             Choices { book.rules.forEach { r -> Choose(r.name, rule == r.id) { rule = r.id } } }
             chosen?.let { RuleInfo(it) }
             Field("底分", base, digits = true) { base = it }
         }
-        Note("本场固定四人。记录只存在本机，卸载或清除数据会丢失。")
     }
     if (add)
         PlayerForm(null, save, { add = false }) {
-            seats = ArrayList(seats + it.id)
+            place(it.id)
             add = false
         }
     if (swap.isNotEmpty() && swap in seats)
         AlertDialog(
             { swap = "" },
-            title = { Text("与${book.player(swap).name}交换座次") },
+            title = {
+                Text(if (count == 1) book.player(swap).name else "与${book.player(swap).name}交换座次")
+            },
             text = {
                 Choices {
                     seats
-                        .filter { it != swap }
+                        .filter { it.isNotEmpty() && it != swap }
                         .forEach { id ->
-                            Choose(book.player(id).name, false) {
+                            PlayerChoice(book.player(id)) {
                                 seats =
                                     ArrayList(
                                         seats.map {
@@ -266,7 +377,8 @@ fun CreateGame(save: Save, back: Action) {
             confirmButton = {
                 Link("移除座位", true) {
                     if (first == swap) first = ""
-                    seats = ArrayList(seats - swap)
+                    target = seats.indexOf(swap)
+                    seats = seats.map { if (it == swap) "" else it }
                     swap = ""
                 }
             },

@@ -65,8 +65,8 @@ fun Board(game: Game?, save: Save, nav: (Destination) -> Unit) {
                     }
                 }
                 Title("今天和谁一起打？")
-                Note(if (book.rules.isEmpty()) "先建一套规则，就能开始记分。" else "选好四位玩家，排好座次，就能开场。")
-                if (book.rules.isEmpty()) MainButton("新建规则") { nav(Destination.FIRST_RULE) }
+                Note(if (book.rules.isEmpty()) "先建一种玩法，就能开始记分。" else "选好四位玩家，排好座次，就能开场。")
+                if (book.rules.isEmpty()) MainButton("新建玩法") { nav(Destination.FIRST_RULE) }
                 else MainButton("开始一场") { nav(Destination.SETUP) }
             }
             book.games.firstOrNull()?.let {
@@ -250,7 +250,7 @@ fun Summary(g: Game, back: Action, details: Action, finish: ((Game) -> Unit)? = 
         Link("逐局明细", click = details)
         g.closed?.let { Note(it.stamp() + " 结算") }
         Panel {
-            Title("本场规则 · " + g.rule.name)
+            Title("本场玩法 · " + g.rule.name)
             Note("逆时针  " + book.names(g).joinToString(" → "))
             RuleInfo(g.rule)
         }
