@@ -20,8 +20,13 @@ fun score(rule: Rule, dealer: Int, event: Event): Entry {
     }
     if (kind == Kind.DISCARD || kind == Kind.OPEN) {
         require(source != null && source in 0..3) { "请选择出牌人" }
+    } else if (kind == Kind.DARK) {
+        // 暗杠可自摸四张（其余三人付），也可接别人打出的牌（打出者包付）。
+        require(source == null || source in 0..3) { "请选择出牌人" }
     } else require(source == null)
-    require(winners.size in 1..(if (kind == Kind.DISCARD) 3 else 1)) { "请选择玩家" }
+    require(winners.isNotEmpty() && winners.size <= (if (kind == Kind.DISCARD) 3 else 1)) {
+        if (kind == Kind.SELF) "自摸只能有一个赢家" else "请选择玩家"
+    }
     require(winners.map { it.seat }.distinct().size == winners.size)
     val payments =
         winners.flatMap { winner ->

@@ -47,7 +47,7 @@ class WorkflowTest {
         ui.onNodeWithText("胡牌").performClick()
         tap("乙")
         tap("自摸 ×1")
-        tap("平胡 ×1")
+        tap("屁胡 ×1")
         tap("杠开 ×2")
         ui.onNodeWithText("确认胡牌，结束本局").performClick()
         tap("结算本场")

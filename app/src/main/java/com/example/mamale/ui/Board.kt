@@ -24,7 +24,9 @@ fun Board(game: Game?, save: Save, nav: (Destination) -> Unit) {
         if (game == null) "麻麻乐" else if (active) "第 ${game.rounds.size} 局" else "等待开局",
         right = {
             Link("主题") { dialog = "主题" }
-            if (game != null) Link("更多") { dialog = "更多" }
+            if (game != null) {
+                if (active) Link("取消本局") { dialog = "取消" } else Link("删除本场") { dialog = "删除" }
+            }
         },
         foot = {
             if (game != null) {
@@ -41,8 +43,18 @@ fun Board(game: Game?, save: Save, nav: (Destination) -> Unit) {
                         Link("流局") { dialog = "流局" }
                     }
                 else
-                    MainButton("开始第 ${game.rounds.size + 1} 局") {
-                        save(book.update(game, game.start())) {}
+                    Line {
+                        OutlinedButton(
+                            { nav(Destination.SETTLE) },
+                            Modifier.weight(1f).heightIn(min = 50.dp),
+                            shape = corners,
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                        ) {
+                            Text("结算本场", fontSize = 13.sp)
+                        }
+                        MainButton("开始第 ${game.rounds.size + 1} 局", Modifier.weight(4f)) {
+                            save(book.update(game, game.start())) {}
+                        }
                     }
             }
         },
@@ -93,25 +105,21 @@ fun Board(game: Game?, save: Save, nav: (Destination) -> Unit) {
                 Link("底分 ${game.base} · 修改") { dialog = "底分" }
             }
             Scores(game, game.scores, last?.scores, if (active) "本局" else "上局", game.dealer)
-            Line {
-                Note(game.rule.name)
-                Spacer(Modifier.weight(1f))
-                Link("全部明细") { nav(Destination.DETAILS) }
-            }
+            if (!active)
+                Line {
+                    Note(game.rule.name)
+                    Spacer(Modifier.weight(1f))
+                    Link("全部明细") { nav(Destination.DETAILS) }
+                }
             val entry = last?.entries?.lastOrNull()
             if (entry != null) {
-                Surface(
-                    onClick = { nav(Destination.DETAILS) },
-                    color = colors.secondaryContainer,
-                    shape = corners,
-                ) {
+                Surface(color = colors.secondaryContainer, shape = corners) {
                     Text(
                         "最近  ·  " + entry.event.describe(names),
                         Modifier.fillMaxWidth().padding(14.dp),
                     )
                 }
             }
-            Link("结算本场") { nav(Destination.SETTLE) }
         }
     }
     if (dialog == "主题")
@@ -133,25 +141,6 @@ fun Board(game: Game?, save: Save, nav: (Destination) -> Unit) {
     if (game == null) return
     val count = game.current?.entries?.size ?: 0
     when (dialog) {
-        "更多" ->
-            AlertDialog(
-                close,
-                title = { Text("本场信息") },
-                text = {
-                    Column(
-                        Modifier.verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Note(game.created.stamp())
-                        Text(book.names(game).joinToString(" → "))
-                        Title(game.rule.name)
-                        RuleInfo(game.rule)
-                        if (active) Link("取消本局", true) { dialog = "取消" }
-                        Link("删除本场", true) { dialog = "删除" }
-                    }
-                },
-                confirmButton = { Link("返回", click = close) },
-            )
         "流局" ->
             Confirm("本局流局？", "保留 $count 次杠，庄家继续坐庄。", "确认流局", close) {
                 save(book.update(game, game.record(Event(Kind.DRAW, game.base))), close)
@@ -196,7 +185,7 @@ fun Board(game: Game?, save: Save, nav: (Destination) -> Unit) {
 
 fun Event.describe(names: List<String>) =
     listOfNotNull(
-            source?.let { names[it] + if (kind == Kind.OPEN) "出牌" else "点炮" },
+            source?.let { names[it] + if (kind == Kind.DISCARD) "点炮" else "出牌" },
             winners.takeIf { it.isNotEmpty() }?.joinToString("、") { names[it.seat] },
             if (kind == Kind.DISCARD) "胡牌" else kind.label,
         )
@@ -283,8 +272,6 @@ fun Details(g: Game, back: Action, edit: ((Int, Int) -> Unit)? = null) {
                             Text(entry.event.describe(names), Modifier.weight(1f))
                             if (edit != null) Link("更正") { edit(i, j) }
                         }
-                        Note("底分 ${entry.event.base}")
-                        Transfers(g, entry.payments)
                     }
             }
         }

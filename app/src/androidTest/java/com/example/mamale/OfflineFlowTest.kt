@@ -47,7 +47,7 @@ class OfflineFlowTest {
         tap("点炮 ×1")
         tap("豆豆")
         ui.onAllNodesWithText("老王")[0].performClick()
-        ui.onAllNodesWithText("平胡 ×1")[0].performScrollTo().performClick()
+        ui.onAllNodesWithText("屁胡 ×1")[0].performScrollTo().performClick()
         ui.onAllNodesWithText("七小对 ×2")[1].performScrollTo().performClick()
         tap("确认胡牌，结束本局")
         wait("开始第 2 局")
@@ -56,7 +56,7 @@ class OfflineFlowTest {
         tap("确认结算并锁定")
         wait("已结算")
         tap("逐局明细", true)
-        wait("底分 1")
-        wait("底分 2")
+        wait("阿文  暗杠")
+        wait("豆豆点炮  阿文、老王  胡牌")
     }
 }

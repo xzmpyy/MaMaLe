@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import com.example.mamale.domain.*
 
@@ -36,6 +37,7 @@ fun Record(g: Game, page: Destination, save: Save, back: Action, index: Int = -1
     var single by remember { mutableStateOf(false) }
     val k = kind
     val needsSource = k == Kind.OPEN || k == Kind.DISCARD
+    val askSource = needsSource || k == Kind.DARK
     val removeWhole = deletion && old?.kind?.ends == true && index != g.rounds.lastIndex
     val check =
         remember(winners, source, k, deletion, g) {
@@ -76,6 +78,9 @@ fun Record(g: Game, page: Destination, save: Save, back: Action, index: Int = -1
     Page(
         if (old == null) page.title else "更正第 ${index+1} 局",
         back,
+        right = {
+            if (old != null) Link(if (deletion) "返回修改" else "删除记录", true) { deletion = !deletion }
+        },
         foot = {
             if (preview == null)
                 Note(
@@ -84,28 +89,33 @@ fun Record(g: Game, page: Destination, save: Save, back: Action, index: Int = -1
                         ?.let { if (it is ArithmeticException) "积分超出范围，请检查倍率" else it.message }
                         .orEmpty()
                 )
-            else
-                Text(
-                    names.indices.joinToString("  ") {
-                        names[it] + " " + (preview.next.scores[it] - g.scores[it]).signed()
-                    }
-                )
-            MainButton(action, enabled = preview != null) {
-                if (old != null) confirm = true else save(book.update(g, preview!!.next), back)
+            else {
+                if (old == null)
+                    Text(
+                        names.indices.joinToString("  ") {
+                            names[it] + " " + (preview.next.scores[it] - g.scores[it]).signed()
+                        }
+                    )
+                MainButton(action, enabled = preview != null) {
+                    if (old != null) confirm = true else save(book.update(g, preview!!.next), back)
+                }
             }
         },
     ) {
         Note("庄家 ${names[dealer]}   ·   底分 $base" + if (old != null) "（原记录）" else "")
         if (old != null) {
-            Link(if (deletion) "返回修改" else "删除这条记录", true) { deletion = !deletion }
             if (removeWhole)
-                Text("后面已有对局。删除此结果将移除第 ${index+1} 局及该局所有杠分。也可返回修改，替换胡牌或流局结果。", color = colors.error)
+                Text("后面已有对局。删除此结果将移除第 ${index+1} 局及该局所有杠分。也可返回修改，在同赢家的更正中调整。", color = colors.error)
             else if (deletion && old.kind.ends) Note("本局将重新开始记分，原杠分保留。")
         }
         if (!deletion) {
             if (k != Kind.DRAW) {
                 Title(if (kong) "谁杠了？" else "谁胡了？")
-                Choices {
+                if (old != null && !kong) {
+                    Text(winners.joinToString("、") { names[it.seat] }, fontWeight = FontWeight.Medium)
+                    Note("赢家不可更改，可调整自摸/点炮、点炮者与胡法。")
+                } else
+                    Choices {
                     names.forEachIndexed { i, n ->
                         if (
                             i != source &&
@@ -129,33 +139,49 @@ fun Record(g: Game, page: Destination, save: Save, back: Action, index: Int = -1
                 }
             }
             val kinds =
-                if (kong) listOf(Kind.OPEN, Kind.DARK, Kind.EXTRA)
-                else if (old != null) listOf(Kind.SELF, Kind.DISCARD, Kind.DRAW)
-                else listOf(Kind.SELF, Kind.DISCARD)
-            Choices {
-                for (type in kinds) Choose(
-                    type.label + (g.rule.factors[type]?.let { " ×$it" } ?: ""),
-                    k == type,
-                ) {
-                    if (type == Kind.SELF && winners.size > 1) single = true
-                    else if (type != k) {
-                        kind = type
-                        source = null
-                        if (type == Kind.DRAW) select(emptyList()) else select(winners.take(1))
+                when {
+                    kong -> listOf(Kind.OPEN, Kind.DARK, Kind.EXTRA)
+                    old?.kind == Kind.DRAW -> emptyList()
+                    else -> listOf(Kind.SELF, Kind.DISCARD)
+                }
+            if (kinds.isNotEmpty())
+                Choices {
+                    for (type in kinds) Choose(
+                        type.label + (g.rule.factors[type]?.let { " ×$it" } ?: ""),
+                        k == type,
+                    ) {
+                        if (type == Kind.SELF && winners.size > 1 && old == null) single = true
+                        else if (type != k) {
+                            kind = type
+                            source = null
+                            when {
+                                type == Kind.DRAW -> select(emptyList())
+                                // 更正锁定赢家，已选赢家保持不动
+                                old == null -> select(winners.take(1))
+                            }
+                        }
                     }
                 }
-            }
-            if (needsSource && winners.isNotEmpty()) {
+            if (old?.kind == Kind.DRAW && !deletion)
+                Note("流局没有可改项，可在右上角删除本条。")
+            if (askSource && winners.isNotEmpty()) {
                 Title(if (kong) "谁打的？" else "谁点炮？")
                 Choices {
+                    if (k == Kind.DARK) Choose("自摸四张", source == null) { source = null }
                     names.forEachIndexed { i, n ->
                         if ((source == null || i == source) && winners.none { it.seat == i })
                             Choose(n, source == i) { source = if (source == i) null else i }
                     }
                 }
-                if (source != null)
-                    Note(if (kong) "再次点选可更换出牌人。" else "一炮多响时，在上方继续点选其他胡牌者。再次点选点炮者可更换。")
-            } else if (k != null && k != Kind.DRAW) Note("其余三人分别支付")
+                Note(
+                    when {
+                        !kong -> "一炮多响时，在上方继续点选其他胡牌者。再次点选点炮者可更换。"
+                        k == Kind.DARK && source == null -> "自摸四张，其余三人支付。改点出牌人则由其一人包付。"
+                        k == Kind.DARK -> "由${names[source!!]}一人包付。点「自摸四张」改回三家支付。"
+                        else -> "再次点选可更换出牌人。"
+                    }
+                )
+            } else if (k != null && k != Kind.DARK && k != Kind.DRAW) Note("其余三人分别支付")
             if (!kong && k != null && k != Kind.DRAW)
                 winners.forEach { w ->
                     Panel {
@@ -193,16 +219,7 @@ fun Record(g: Game, page: Destination, save: Save, back: Action, index: Int = -1
                 if (old == null) preview.entry?.delta else g.scores,
                 if (old == null) "本次" else "原累计",
             )
-            if (old != null) {
-                Note("从第 ${index+1} 局起重算，后续底分不变。")
-                preview.next.rounds.forEachIndexed { i, r ->
-                    val previous = g.rounds[if (removeWhole && i >= index) i + 1 else i]
-                    if (r.dealer != previous.dealer)
-                        Text("第 ${i+1} 局庄家   ${names[previous.dealer]} → ${names[r.dealer]}")
-                }
-                Note("重算后庄家 · " + names[preview.next.dealer])
-            }
-            preview.entry?.let { Panel { Transfers(g, it.payments) } }
+            if (old == null) preview.entry?.let { Panel { Transfers(g, it.payments) } }
         }
     }
     if (single)

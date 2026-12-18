@@ -73,13 +73,18 @@ data class Rule(
                             "基础牌型",
                             false,
                             true,
-                            listOf(Option("平胡"), Option("七小对", 2), Option("豪华七小对", 4)),
+                            listOf(
+                                Option("屁胡"),
+                                Option("一条龙", 2),
+                                Option("七小对", 2),
+                                Option("豪华七小对", 4),
+                            ),
                         ),
                         Group(
                             "附加番型",
                             true,
                             false,
-                            listOf("门清", "无混儿", "一条龙", "清一色", "杠开", "天胡").map { Option(it, 2) },
+                            listOf("门清", "无混儿", "清一色", "杠开", "天胡").map { Option(it, 2) },
                         ),
                     ),
             )
@@ -173,7 +178,11 @@ data class Game(
         val old = rounds[index].entries[item].event
         require(
             replacement == null ||
-                (replacement.base == old.base && replacement.kind.ends == old.kind.ends)
+                (replacement.base == old.base &&
+                    replacement.kind.ends == old.kind.ends &&
+                    // 胡牌更正锁定赢家：不能更换胡牌的人，后续庄家因此不变。
+                    (replacement.winners.map { it.seat } == old.winners.map { it.seat } ||
+                        !old.kind.ends))
         )
         require(!removeRound || (old.kind.ends && replacement == null))
         require(!old.kind.ends || replacement != null || removeRound || index == rounds.lastIndex)

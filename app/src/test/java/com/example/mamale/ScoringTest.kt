@@ -8,6 +8,7 @@ class ScoringTest {
     private val rule = Rule.beijing()
     private val game = Game(seats = listOf("A", "B", "C", "D"), first = 0, rule = rule)
 
+    // 基础牌型索引：屁胡0、一条龙1、七小对2、豪华七小对3；附加番型索引：门清0、无混儿1、清一色2、杠开3、天胡4
     private fun win(i: Int, shape: Int = 0, vararg extras: Int) =
         Winner(i, mapOf(0 to setOf(shape), 1 to extras.toSet()))
 
@@ -30,10 +31,10 @@ class ScoringTest {
         expect(self(closed), -4, 8, -2, -2)
         expect(shot(2, closed), 0, 2, -2, 0)
         expect(shot(0, closed), -4, 4, 0, 0)
-        expect(self(win(0, 1, 1)), 24, -8, -8, -8)
-        expect(shot(3, win(1, 2, 0, 1)), 0, 16, 0, -16)
-        expect(shot(2, win(1, 0, 2, 3)), 0, 4, -4, 0)
-        expect(self(win(0, 0, 5)), 12, -4, -4, -4)
+        expect(self(win(0, 2, 1)), 24, -8, -8, -8)
+        expect(shot(3, win(1, 3, 0, 1)), 0, 16, 0, -16)
+        expect(shot(2, win(1, 1, 2)), 0, 4, -4, 0) // T06 一条龙（基础）+ 清一色
+        expect(self(win(0, 0, 4)), 12, -4, -4, -4)
     }
 
     @Test
@@ -41,26 +42,32 @@ class ScoringTest {
         expect(open, -2, 2, 0, 0)
         expect(concealed, -4, 8, -2, -2, cap = 3)
         expect(Event(Kind.EXTRA, 1, listOf(Winner(1))), -2, 4, -1, -1)
-        val next = game.start().record(concealed).copy(base = 2).record(self(win(1, 0, 4), 2))
+        val next = game.start().record(concealed).copy(base = 2).record(self(win(1, 0, 3), 2))
         assertEquals(listOf(-12L, 24L, -6L, -6L), next.scores)
         assertEquals(1, next.dealer)
         val double =
-            game.copy(rule = rule.copy(cap = 3)).start().record(shot(3, win(0, 1), win(1, 0, 0)))
+            game.copy(rule = rule.copy(cap = 3)).start().record(shot(3, win(0, 2), win(1, 0, 0)))
         assertEquals(listOf(3L, 2L, 0L, -5L), double.scores)
         assertEquals(0, double.dealer)
         val end = game.start().record(open).record(Event(Kind.EXTRA, 1, listOf(Winner(2)))).finish()
         assertEquals(draw, end.rounds.last().result)
         assertEquals(listOf(-4L, 1L, 4L, -1L), end.scores)
+        expect(Event(Kind.DARK, 1, listOf(Winner(1)), 2), 0, 2, -2, 0) // T15 接丙打出的牌暗杠，丙包付
+        expect(Event(Kind.DARK, 1, listOf(Winner(1)), 0), -4, 4, 0, 0) // T16 接甲（庄）打出的牌，庄家倍率生效
         expect(shot(0, win(1), win(2), win(3)), -6, 2, 2, 2)
     }
 
     @Test
     fun correctAndCancel() {
-        val g = game.start().record(draw).start().record(concealed).copy(base = 3)
-        val fixed = g.correct(0, 0, shot(2, win(3)))
+        // 首局乙胡丙点炮屁胡（丙→乙 1）；次局乙暗杠后底分改为 3，暗杠仍按记录时的底分 1 结算。
+        val g = game.start().record(shot(2, win(1))).start().record(concealed).copy(base = 3)
+        assertEquals(listOf(-4L, 13L, -5L, -4L), g.scores)
+        // 更正首局：点炮者改甲、乙补选门清（赢家锁定），次局庄家与暗杠不变。
+        val fixed = g.correct(0, 0, shot(0, win(1, 0, 0)))
         assertEquals(1, fixed.dealer)
-        assertEquals(listOf(-4L, 12L, -5L, -3L), fixed.scores)
-        assertEquals(listOf(0L, 0L, -1L, 1L), fixed.cancel().scores)
+        assertEquals(listOf(-8L, 16L, -4L, -4L), fixed.scores)
+        assertThrows(IllegalArgumentException::class.java) { g.correct(0, 0, shot(2, win(3))) }
+        assertEquals(listOf(-4L, 4L, 0L, 0L), fixed.cancel().scores)
         assertEquals(fixed.cancel().scores, fixed.correct(1, 0, null).scores)
         assertEquals(3, fixed.cancel().base)
         assertThrows(IllegalStateException::class.java) { fixed.finish().start() }
@@ -78,6 +85,9 @@ class ScoringTest {
                 self(win(5)),
                 self(win(1, 9)),
                 Event(Kind.OPEN, 1, listOf(Winner(0))),
+                Event(Kind.DARK, 1, listOf(Winner(1)), 4),
+                Event(Kind.DARK, 1, listOf(Winner(1)), 1),
+                Event(Kind.EXTRA, 1, listOf(Winner(1)), 2),
             )) {
             assertThrows(IllegalArgumentException::class.java) { game.start().record(event) }
         }

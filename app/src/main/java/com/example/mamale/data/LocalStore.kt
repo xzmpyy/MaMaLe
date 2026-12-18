@@ -9,7 +9,7 @@ import kotlinx.serialization.json.Json
 
 // Persist versioned aggregates. Closed rounds contain the actual transfers, not just inputs.
 class LocalStore(context: Context, name: String? = "mamale.db") :
-    SQLiteOpenHelper(context, name, null, 1) {
+    SQLiteOpenHelper(context, name, null, 2) {
     private val json = Json {
         encodeDefaults = true
         ignoreUnknownKeys = true
@@ -43,7 +43,26 @@ class LocalStore(context: Context, name: String? = "mamale.db") :
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        error("缺少数据库迁移 $oldVersion → $newVersion，保留原数据")
+        if (oldVersion < 2) {
+            // v1→v2：预置北京麻将改为屁胡、一条龙 ×2 入基础牌型。按名称原位改写玩法库行并保留 id，
+            // 已删除的玩法不重建；已开场场次读各自的规则快照，不受影响。payload 结构未变。
+            val seed = Rule.beijing()
+            val targets =
+                db.rawQuery("SELECT id,payload FROM rules", null).use { cursor ->
+                    buildList {
+                        while (cursor.moveToNext()) {
+                            val old = runCatching { json.decodeFromString<Rule>(cursor.getString(1)) }.getOrNull()
+                            if (old?.name == seed.name) add(cursor.getString(0))
+                        }
+                    }
+                }
+            targets.forEach { id ->
+                db.execSQL(
+                    "UPDATE rules SET payload=? WHERE id=?",
+                    arrayOf(json.encodeToString(seed.copy(id = id)), id)
+                )
+            }
+        }
     }
 
     private inline fun <reified T> SQLiteDatabase.read(sql: String, vararg args: String): List<T> =
