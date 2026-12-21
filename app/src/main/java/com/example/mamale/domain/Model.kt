@@ -180,9 +180,11 @@ data class Game(
             replacement == null ||
                 (replacement.base == old.base &&
                     replacement.kind.ends == old.kind.ends &&
-                    // 胡牌更正锁定赢家：不能更换胡牌的人，后续庄家因此不变。
-                    (replacement.winners.map { it.seat } == old.winners.map { it.seat } ||
-                        !old.kind.ends))
+                    // 已录赢家锁定：一炮多响可按原顺序补记赢家，不可更换或移除；杠不在此列。
+                    (!old.kind.ends ||
+                        (replacement.winners.size >= old.winners.size &&
+                            replacement.winners.subList(0, old.winners.size).map { it.seat } ==
+                                old.winners.map { it.seat })))
         )
         require(!removeRound || (old.kind.ends && replacement == null))
         require(!old.kind.ends || replacement != null || removeRound || index == rounds.lastIndex)
@@ -198,6 +200,22 @@ data class Game(
             rebuilt += Round(dealer, entries)
         }
         return copy(rounds = rebuilt).also { it.scores }
+    }
+
+    // 补记杠：插入在该局已录事件之后、终局之前；杠不改变庄家，后续局原样。
+    fun add(index: Int, event: Event): Game {
+        open()
+        require(!event.kind.ends) { "只能补记杠" }
+        val round = rounds[index]
+        require(event.base == (round.entries.lastOrNull()?.event?.base ?: base)) {
+            "底分与该局记录不一致"
+        }
+        val at = if (round.result == null) round.entries.size else round.entries.lastIndex
+        val inserted =
+            round.entries.subList(0, at) + score(rule, round.dealer, event) +
+                round.entries.subList(at, round.entries.size)
+        return copy(rounds = rounds.take(index) + round.copy(entries = inserted) + rounds.drop(index + 1))
+            .also { it.scores }
     }
 
     fun finish(time: Long = System.currentTimeMillis()): Game {

@@ -156,11 +156,20 @@ internal fun Workspace(book: Ledger, save: Save) {
                         else {
                             when (page) {
                                 Destination.DETAILS ->
-                                    Details(game, goBack) { i, j ->
-                                        editRound = i
-                                        editItem = j
-                                        page = Destination.CORRECT
-                                    }
+                                    Details(
+                                        game,
+                                        goBack,
+                                        edit = { i, j ->
+                                            editRound = i
+                                            editItem = j
+                                            page = Destination.CORRECT
+                                        },
+                                        insert = { i ->
+                                            editRound = i
+                                            editItem = -1
+                                            page = Destination.CORRECT
+                                        },
+                                    )
                                 Destination.SETTLE ->
                                     Summary(game, goBack, { page = Destination.DETAILS }) { final ->
                                         save(book.update(game, final)) { showHistory(final) }

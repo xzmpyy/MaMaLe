@@ -76,6 +76,24 @@ class ScoringTest {
     }
 
     @Test
+    fun insertKongAndAddWinners() {
+        // 复用同局面：首局乙胡丙点炮（丙→乙 1），次局乙暗杠进行中。
+        val g = game.start().record(shot(2, win(1))).start().record(concealed)
+        assertEquals(listOf(-4L, 13L, -5L, -4L), g.scores)
+        // 补记乙暗杠到首局终局之前，按该局已录底分 1 计分；杠不改变庄家，次局原样。
+        val added = g.add(0, concealed)
+        assertEquals(1, added.dealer)
+        assertEquals(listOf(-8L, 21L, -7L, -6L), added.scores)
+        assertThrows(IllegalArgumentException::class.java) { g.add(0, self(win(1))) }
+        // 补记一炮双响：原赢家乙保持首位，补录甲（庄家）为第二赢家，连庄随之改变。
+        val more = g.correct(0, 0, shot(2, win(1), win(0)))
+        assertEquals(0, more.dealer)
+        assertEquals(listOf(-2L, 9L, -5L, -2L), more.scores)
+        // 更换赢家仍被拒绝。
+        assertThrows(IllegalArgumentException::class.java) { g.correct(0, 0, shot(2, win(2))) }
+    }
+
+    @Test
     fun invalidInputs() {
         for (event in
             listOf(

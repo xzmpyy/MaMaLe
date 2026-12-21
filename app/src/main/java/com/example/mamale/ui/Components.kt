@@ -88,6 +88,15 @@ val avatars =
 
 fun Long.signed() = if (this > 0) "+$this" else toString()
 
+// 正分松烟绿、负分陶土红、零用正常前景色；符号仍是主要含义来源。
+@Composable
+fun Long.scoreColor() =
+    when {
+        this > 0 -> colors.primary
+        this < 0 -> colors.error
+        else -> colors.onSurface
+    }
+
 fun Long.stamp() = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(Date(this))
 
 fun Ledger.names(g: Game) = g.seats.map { player(it).name }
@@ -259,14 +268,17 @@ fun Scores(
     delta: List<Long>? = null,
     label: String = "本局",
     dealer: Int? = null,
-    total: String = "本场累计",
+    total: String? = "本场累计",
 ) {
     val book = LocalBook.current
     Panel {
         Line {
             Box(Modifier.weight(1f)) { Note("玩家") }
             if (delta != null) Note(label)
-            Box(Modifier.width(86.dp), contentAlignment = Alignment.CenterEnd) { Note(total) }
+            if (total != null)
+                Box(Modifier.widthIn(min = 86.dp), contentAlignment = Alignment.CenterEnd) {
+                    Note(total)
+                }
         }
         for (i in 0..3) {
             val player = book.player(g.seats[i])
@@ -277,10 +289,17 @@ fun Scores(
                     Text(player.name, fontWeight = FontWeight.Medium)
                     if (dealer == i) Text("庄家", color = colors.primary, fontSize = 12.sp)
                 }
-                if (delta != null) Note(delta[i].signed())
-                Box(Modifier.widthIn(min = 86.dp), contentAlignment = Alignment.CenterEnd) {
-                    Text(sums[i].signed(), fontWeight = FontWeight.Bold, fontSize = 22.sp)
-                }
+                if (delta != null)
+                    Text(
+                        delta[i].signed(),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = delta[i].scoreColor(),
+                    )
+                if (total != null)
+                    Box(Modifier.widthIn(min = 86.dp), contentAlignment = Alignment.CenterEnd) {
+                        Text(sums[i].signed(), fontWeight = FontWeight.Bold, color = sums[i].scoreColor())
+                    }
             }
         }
     }

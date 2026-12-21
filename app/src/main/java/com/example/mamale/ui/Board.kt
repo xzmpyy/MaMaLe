@@ -3,6 +3,7 @@ package com.example.mamale.ui
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -247,13 +248,13 @@ fun Summary(g: Game, back: Action, details: Action, finish: ((Game) -> Unit)? = 
 }
 
 @Composable
-fun Details(g: Game, back: Action, edit: ((Int, Int) -> Unit)? = null) {
+fun Details(g: Game, back: Action, edit: ((Int, Int) -> Unit)? = null, insert: ((Int) -> Unit)? = null) {
     val names = LocalBook.current.names(g)
     Page("逐局明细", back) {
         if (g.rounds.isEmpty()) Note("尚未开局")
         for (i in g.rounds.indices.reversed()) key(i) {
             val r = g.rounds[i]
-            var expanded by rememberSaveable { mutableStateOf(i == g.rounds.lastIndex) }
+            var expanded by rememberSaveable { mutableStateOf(false) }
             Panel {
                 Line {
                     Text(
@@ -264,8 +265,28 @@ fun Details(g: Game, back: Action, edit: ((Int, Int) -> Unit)? = null) {
                     Link(if (expanded) "收起" else "展开") { expanded = !expanded }
                 }
                 Note(r.result?.describe(names) ?: "进行中")
-                Text(names.indices.joinToString("   ") { names[it] + " " + r.scores[it].signed() })
-                if (expanded)
+                // 四人局净分：红绿浅底标签包裹名字与得失，底色低透明度、文字全饱和。
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    names.forEachIndexed { i, n ->
+                        val v = r.scores[i]
+                        val (bg, fg) =
+                            when {
+                                v > 0 -> colors.primary.copy(alpha = 0.14f) to colors.primary
+                                v < 0 -> colors.error.copy(alpha = 0.14f) to colors.error
+                                else -> colors.secondaryContainer to colors.onSurface
+                            }
+                        Surface(shape = RoundedCornerShape(8.dp), color = bg) {
+                            Text(
+                                n + " " + v.signed(),
+                                Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = fg,
+                            )
+                        }
+                    }
+                }
+                if (expanded) {
                     r.entries.forEachIndexed { j, entry ->
                         HorizontalDivider()
                         Line {
@@ -273,6 +294,11 @@ fun Details(g: Game, back: Action, edit: ((Int, Int) -> Unit)? = null) {
                             if (edit != null) Link("更正") { edit(i, j) }
                         }
                     }
+                    if (insert != null) {
+                        HorizontalDivider()
+                        Line { Link("＋ 补记杠") { insert(i) } }
+                    }
+                }
             }
         }
     }
