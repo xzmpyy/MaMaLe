@@ -28,13 +28,13 @@ class ScoringTest {
     @Test
     fun t01to07() {
         val closed = win(1, 0, 0)
-        expect(self(closed), -4, 8, -2, -2)
+        expect(self(closed), -8, 16, -4, -4)
         expect(shot(2, closed), 0, 2, -2, 0)
         expect(shot(0, closed), -4, 4, 0, 0)
-        expect(self(win(0, 2, 1)), 24, -8, -8, -8)
+        expect(self(win(0, 2, 1)), 48, -16, -16, -16)
         expect(shot(3, win(1, 3, 0, 1)), 0, 16, 0, -16)
         expect(shot(2, win(1, 1, 2)), 0, 4, -4, 0) // T06 一条龙（基础）+ 清一色
-        expect(self(win(0, 0, 4)), 12, -4, -4, -4)
+        expect(self(win(0, 0, 4)), 24, -8, -8, -8)
     }
 
     @Test
@@ -43,7 +43,7 @@ class ScoringTest {
         expect(concealed, -4, 8, -2, -2, cap = 3)
         expect(Event(Kind.EXTRA, 1, listOf(Winner(1))), -2, 4, -1, -1)
         val next = game.start().record(concealed).copy(base = 2).record(self(win(1, 0, 3), 2))
-        assertEquals(listOf(-12L, 24L, -6L, -6L), next.scores)
+        assertEquals(listOf(-20L, 40L, -10L, -10L), next.scores)
         assertEquals(1, next.dealer)
         val double =
             game.copy(rule = rule.copy(cap = 3)).start().record(shot(3, win(0, 2), win(1, 0, 0)))
@@ -62,11 +62,11 @@ class ScoringTest {
         // 首局乙胡丙点炮屁胡（丙→乙 1）；次局乙暗杠后底分改为 3，暗杠仍按记录时的底分 1 结算。
         val g = game.start().record(shot(2, win(1))).start().record(concealed).copy(base = 3)
         assertEquals(listOf(-4L, 13L, -5L, -4L), g.scores)
-        // 更正首局：点炮者改甲、乙补选门清（赢家锁定），次局庄家与暗杠不变。
+        // 更正首局：点炮者改甲、乙补选门清，次局庄家与暗杠不变。
         val fixed = g.correct(0, 0, shot(0, win(1, 0, 0)))
         assertEquals(1, fixed.dealer)
         assertEquals(listOf(-8L, 16L, -4L, -4L), fixed.scores)
-        assertThrows(IllegalArgumentException::class.java) { g.correct(0, 0, shot(2, win(3))) }
+        assertEquals(listOf(-4L, 12L, -5L, -3L), g.correct(0, 0, shot(2, win(3))).scores)
         assertEquals(listOf(-4L, 4L, 0L, 0L), fixed.cancel().scores)
         assertEquals(fixed.cancel().scores, fixed.correct(1, 0, null).scores)
         assertEquals(3, fixed.cancel().base)
@@ -124,6 +124,78 @@ class ScoringTest {
             val active = net.filter { it != 0L }
             val matched = active.size == 4 && active.any { -it in active }
             assertEquals(if (matched) 2 else maxOf(0, active.size - 1), moves.size)
+        }
+    }
+
+    @Test
+    fun temporaryFactorsAndCaps() {
+        val custom = win(1, 0, 0).temporary(rule, 0, 6).temporary(rule, 1, 2)
+        expect(shot(3, custom, win(2)), 0, 24, 1, -25)
+        expect(self(custom), -96, 192, -48, -48)
+        expect(self(custom), -5, 15, -5, -5, cap = 5)
+        expect(shot(3, custom.choose(rule, 0, 0).temporary(rule, 1, null)), 0, 2, 0, -2)
+        for (w in
+            listOf(
+                win(1).copy(custom = mapOf(0 to 2)),
+                Winner(1, custom = mapOf(0 to 3)),
+                Winner(1, custom = mapOf(0 to 0)),
+                win(1).copy(custom = mapOf(2 to 2)),
+            )) {
+            assertThrows(IllegalArgumentException::class.java) { score(rule, 0, self(w)) }
+        }
+    }
+
+    @Test
+    fun correctionAndInsert() {
+        val g =
+            game.start().record(shot(2, win(1), win(0))).start().record(concealed).copy(base = 5)
+        val one = g.correct(0, 0, shot(2, win(1)))
+        assertEquals(listOf(-4L, 13L, -5L, -4L), one.scores)
+        val changed = one.correct(0, 0, draw)
+        assertEquals(0, changed.dealer)
+        assertEquals(listOf(-4L, 8L, -2L, -2L), changed.scores)
+        assertEquals(one, changed.correct(0, 0, shot(2, win(1))))
+        val added =
+            RecordDraft(Kind.DARK, null, listOf(Winner(1)), "3")
+                .preview(one, 0, -1, false, game.seats, true)
+        assertEquals(listOf(-12L, 24L, -6L, -6L), added.delta)
+        assertEquals(5, added.next.base)
+        assertEquals(listOf(3, 1), added.next.rounds.first().entries.map { it.event.base })
+    }
+
+    @Test
+    fun previewRejectsOverflow() {
+        val r = rule.copy(dealer = 1, factors = rule.factors + (Kind.DISCARD to Int.MAX_VALUE))
+        val g =
+            game
+                .copy(rule = r, base = Int.MAX_VALUE)
+                .start()
+                .record(Event(Kind.DISCARD, Int.MAX_VALUE, listOf(win(1, 1)), 2))
+        assertThrows(ArithmeticException::class.java) {
+            RecordDraft(Kind.DISCARD, 1, listOf(win(2, 1)), Int.MAX_VALUE.toString())
+                .preview(g, 0, 0, false, g.seats, false)
+        }
+    }
+
+    @Test
+    fun presetOrigin() {
+        val book = Ledger(emptyList(), listOf(rule), emptyList())
+        assertSame(book, book.saveRule(rule))
+        val edited = book.saveRule(rule.copy(dealer = 3))
+        assertNull(edited.rules.single().presetVersion)
+        assertNull(edited.saveRule(rule).rules.single().presetVersion)
+        for (v in 1..2) {
+            val initial = Presets.legacy(v, rule.id)
+            val others =
+                listOf(
+                    initial.copy(cap = 8),
+                    initial.copy(dealer = 3),
+                    initial.copy(name = "我的玩法"),
+                    initial.copy(groups = initial.groups.reversed()),
+                )
+            assertEquals(others, Presets.upgrade(others, v))
+            val duplicates = listOf(initial, initial.copy(id = newId()))
+            assertEquals(duplicates, Presets.upgrade(duplicates, v))
         }
     }
 }

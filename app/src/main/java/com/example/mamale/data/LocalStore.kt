@@ -9,7 +9,7 @@ import kotlinx.serialization.json.Json
 
 // Persist versioned aggregates. Closed rounds contain the actual transfers, not just inputs.
 class LocalStore(context: Context, name: String? = "mamale.db") :
-    SQLiteOpenHelper(context, name, null, 2) {
+    SQLiteOpenHelper(context, name, null, 3) {
     private val json = Json {
         encodeDefaults = true
         ignoreUnknownKeys = true
@@ -43,25 +43,34 @@ class LocalStore(context: Context, name: String? = "mamale.db") :
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        if (oldVersion < 2) {
-            // v1→v2：预置北京麻将改为屁胡、一条龙 ×2 入基础牌型。按名称原位改写玩法库行并保留 id，
-            // 已删除的玩法不重建；已开场场次读各自的规则快照，不受影响。payload 结构未变。
-            val seed = Rule.beijing()
-            val targets =
-                db.rawQuery("SELECT id,payload FROM rules", null).use { cursor ->
-                    buildList {
-                        while (cursor.moveToNext()) {
-                            val old = runCatching { json.decodeFromString<Rule>(cursor.getString(1)) }.getOrNull()
-                            if (old?.name == seed.name) add(cursor.getString(0))
-                        }
-                    }
-                }
-            targets.forEach { id ->
+        check(oldVersion in 1..2 && newVersion == 3)
+        val old = db.read<Rule>("SELECT payload FROM rules")
+        Presets.upgrade(old, oldVersion)
+            .filterNot { it in old }
+            .forEach {
                 db.execSQL(
                     "UPDATE rules SET payload=? WHERE id=?",
-                    arrayOf(json.encodeToString(seed.copy(id = id)), id)
+                    arrayOf(json.encodeToString(it), it.id),
                 )
             }
+        // Backfill from stored transfers, never recompute historical results with new rules.
+        db.read<Game>("SELECT payload FROM games WHERE closed IS NOT NULL").forEach { header ->
+            val compact = header.copy(rounds = db.rounds(header.id)).compact()
+            db.execSQL(
+                "UPDATE games SET payload=? WHERE id=?",
+                arrayOf(json.encodeToString(compact), header.id),
+            )
+        }
+    }
+
+    private fun SQLiteDatabase.rounds(id: String) =
+        read<Round>("SELECT payload FROM rounds WHERE game=? ORDER BY seq", id)
+
+    @Synchronized
+    fun details(game: Game): Game {
+        if (game.summary == null) return game
+        return game.copy(rounds = readableDatabase.rounds(game.id), summary = null).also {
+            check(it.compact() == game) { "场次明细与汇总不一致" }
         }
     }
 
@@ -73,7 +82,7 @@ class LocalStore(context: Context, name: String? = "mamale.db") :
         }
 
     @Synchronized
-    fun load(): Ledger =
+    fun load(compact: Boolean = false): Ledger =
         writableDatabase.transaction {
             val theme =
                 rawQuery("SELECT revision,theme FROM settings", null).use {
@@ -83,9 +92,8 @@ class LocalStore(context: Context, name: String? = "mamale.db") :
                 }
             val games =
                 read<Game>("SELECT payload FROM games ORDER BY created DESC,rowid DESC").map {
-                    it.copy(
-                        rounds = read("SELECT payload FROM rounds WHERE game=? ORDER BY seq", it.id)
-                    )
+                    if (compact && it.summary != null) it
+                    else it.copy(rounds = rounds(it.id), summary = null)
                 }
             Ledger(
                 read("SELECT payload FROM players"),
@@ -130,7 +138,7 @@ class LocalStore(context: Context, name: String? = "mamale.db") :
             for (g in next.games) {
                 val before = previous[g.id]
                 if (g == before) continue
-                val header = json.encodeToString(g.copy(rounds = emptyList()))
+                val header = json.encodeToString(g.compact().copy(rounds = emptyList()))
                 if (before == null) {
                     execSQL(
                         "INSERT INTO games VALUES(?,?,?,?)",

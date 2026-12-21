@@ -33,17 +33,25 @@ fun score(rule: Rule, dealer: Int, event: Event): Entry {
             require(winner.seat in 0..3 && winner.seat != source)
             val factors = mutableListOf(Option(kind.label, rule.factors.getValue(kind)))
             if (kind.ends) {
+                require(winner.custom.keys.all { it in rule.groups.indices })
                 require(winner.choices.keys.all { it in rule.groups.indices })
                 rule.groups.forEachIndexed { i, group ->
                     val choices = winner.choices[i].orEmpty()
-                    require(!group.required || choices.isNotEmpty()) { "请选择" + group.name }
-                    require(group.multi || choices.size <= 1)
+                    val temporary = winner.custom[i]
+                    if (temporary != null) {
+                        require(temporary > 0 && temporary % 2 == 0) { "临时倍率须为正偶数" }
+                        factors += Option(group.name + "·自定义", temporary)
+                    }
+                    require(!group.required || choices.isNotEmpty() || temporary != null) {
+                        "请选择" + group.name
+                    }
+                    require(group.multi || choices.size + (if (temporary == null) 0 else 1) <= 1)
                     choices.sorted().forEach {
                         require(it in group.options.indices)
                         factors += group.options[it]
                     }
                 }
-            } else require(winner.choices.isEmpty())
+            } else require(winner.choices.isEmpty() && winner.custom.isEmpty())
             val payers = source?.let { listOf(it) } ?: (0..3).filter { it != winner.seat }
             payers.map { payer ->
                 val all =

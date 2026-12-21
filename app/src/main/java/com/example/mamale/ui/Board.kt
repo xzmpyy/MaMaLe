@@ -83,7 +83,7 @@ fun Board(game: Game?, save: Save, nav: (Destination) -> Unit) {
                 else MainButton("开始一场") { nav(Destination.SETUP) }
             }
             book.games.firstOrNull()?.let {
-                Note("上场 · ${it.created.stamp()}    ${it.rounds.size} 局")
+                Note("上场 · ${it.created.stamp()}    ${it.handCount} 局")
             }
         } else {
             val names = book.names(game)
@@ -198,7 +198,8 @@ fun History(show: (Game) -> Unit) {
     Page("历史") {
         val past = book.games.filter { it.closed != null }
         if (past.isEmpty()) Note("结算后的场次会保存在这里。")
-        past.forEach { g ->
+        var limit by rememberSaveable { mutableIntStateOf(30) }
+        past.take(limit).forEach { g ->
             Surface({ show(g) }, shape = corners, color = colors.surface) {
                 Column(
                     Modifier.fillMaxWidth().padding(18.dp),
@@ -206,10 +207,11 @@ fun History(show: (Game) -> Unit) {
                 ) {
                     Title(g.created.stamp())
                     Text(book.names(g).joinToString("、"))
-                    Note("${g.rule.name}  ·  ${g.rounds.size} 局  ·  查看结算 ›")
+                    Note("${g.rule.name}  ·  ${g.handCount} 局  ·  查看结算 ›")
                 }
             }
         }
+        if (limit < past.size) Link("加载更多") { limit += 30 }
     }
 }
 
@@ -228,9 +230,9 @@ fun Summary(g: Game, back: Action, details: Action, finish: ((Game) -> Unit)? = 
         },
     ) {
         g.current?.let {
-            Text("第 ${g.rounds.size} 局将按流局结束，保留 ${it.entries.size} 次杠。", color = colors.error)
+            Text("第 ${g.handCount} 局将按流局结束，保留 ${it.entries.size} 次杠。", color = colors.error)
         }
-        Note("${g.created.stamp()} 开场  ·  共 ${g.rounds.size} 局")
+        Note("${g.created.stamp()} 开场  ·  共 ${g.handCount} 局")
         Scores(g, g.scores, total = "最终积分")
         Panel {
             Title("结算方案  ·  ${result.settlement.size} 笔")
@@ -248,7 +250,12 @@ fun Summary(g: Game, back: Action, details: Action, finish: ((Game) -> Unit)? = 
 }
 
 @Composable
-fun Details(g: Game, back: Action, edit: ((Int, Int) -> Unit)? = null, insert: ((Int) -> Unit)? = null) {
+fun Details(
+    g: Game,
+    back: Action,
+    edit: ((Int, Int) -> Unit)? = null,
+    insert: ((Int) -> Unit)? = null,
+) {
     val names = LocalBook.current.names(g)
     Page("逐局明细", back) {
         if (g.rounds.isEmpty()) Note("尚未开局")
@@ -266,7 +273,7 @@ fun Details(g: Game, back: Action, edit: ((Int, Int) -> Unit)? = null, insert: (
                 }
                 Note(r.result?.describe(names) ?: "进行中")
                 // 四人局净分：红绿浅底标签包裹名字与得失，底色低透明度、文字全饱和。
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Choices {
                     names.forEachIndexed { i, n ->
                         val v = r.scores[i]
                         val (bg, fg) =
@@ -292,6 +299,17 @@ fun Details(g: Game, back: Action, edit: ((Int, Int) -> Unit)? = null, insert: (
                         Line {
                             Text(entry.event.describe(names), Modifier.weight(1f))
                             if (edit != null) Link("更正") { edit(i, j) }
+                        }
+                        entry.event.winners.forEach { w ->
+                            w.custom.forEach { (group, times) ->
+                                Note(
+                                    names[w.seat] +
+                                        " · " +
+                                        g.rule.groups[group].name +
+                                        " · 自定义 ×" +
+                                        times
+                                )
+                            }
                         }
                     }
                     if (insert != null) {

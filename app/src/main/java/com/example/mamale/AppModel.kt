@@ -24,7 +24,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         load()
     }
 
-    fun load() = run { store.load() }
+    fun load() = run { store.load(compact = true) }
+
+    suspend fun details(game: com.example.mamale.domain.Game) =
+        withContext(Dispatchers.IO) { store.details(game) }
 
     fun dismiss() {
         mutable.value = mutable.value.copy(error = null)
@@ -34,7 +37,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val old = mutable.value.ledger ?: return
         run(done) {
             store.save(old, next)
-            next
+            next.copy(games = next.games.map { it.compact() })
         }
     }
 

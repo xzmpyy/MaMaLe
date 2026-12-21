@@ -271,36 +271,55 @@ fun Scores(
     total: String? = "本场累计",
 ) {
     val book = LocalBook.current
+    val stacked =
+        androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f ||
+            (sums + delta.orEmpty()).any { it.signed().length > 6 } ||
+            g.seats.any { book.player(it).name.length > 5 }
     Panel {
-        Line {
-            Box(Modifier.weight(1f)) { Note("玩家") }
-            if (delta != null) Note(label)
-            if (total != null)
-                Box(Modifier.widthIn(min = 86.dp), contentAlignment = Alignment.CenterEnd) {
-                    Note(total)
-                }
-        }
+        if (!stacked)
+            Line {
+                Box(Modifier.weight(1f)) { Note("玩家") }
+                if (delta != null) Note(label)
+                if (total != null)
+                    Box(Modifier.widthIn(min = 86.dp), contentAlignment = Alignment.CenterEnd) {
+                        Note(total)
+                    }
+            }
         for (i in 0..3) {
             val player = book.player(g.seats[i])
             HorizontalDivider(color = colors.outlineVariant)
-            Line {
-                Face(player)
-                Column(Modifier.weight(1f)) {
-                    Text(player.name, fontWeight = FontWeight.Medium)
-                    if (dealer == i) Text("庄家", color = colors.primary, fontSize = 12.sp)
+            if (stacked) {
+                Line {
+                    Face(player)
+                    Text(player.name + if (dealer == i) " · 庄家" else "")
                 }
                 if (delta != null)
-                    Text(
-                        delta[i].signed(),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = delta[i].scoreColor(),
-                    )
+                    Text(label + "  " + delta[i].signed(), color = delta[i].scoreColor())
                 if (total != null)
-                    Box(Modifier.widthIn(min = 86.dp), contentAlignment = Alignment.CenterEnd) {
-                        Text(sums[i].signed(), fontWeight = FontWeight.Bold, color = sums[i].scoreColor())
+                    Text(total + "  " + sums[i].signed(), color = sums[i].scoreColor())
+            } else
+                Line {
+                    Face(player)
+                    Column(Modifier.weight(1f)) {
+                        Text(player.name, fontWeight = FontWeight.Medium)
+                        if (dealer == i) Text("庄家", color = colors.primary, fontSize = 12.sp)
                     }
-            }
+                    if (delta != null)
+                        Text(
+                            delta[i].signed(),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = delta[i].scoreColor(),
+                        )
+                    if (total != null)
+                        Box(Modifier.widthIn(min = 86.dp), contentAlignment = Alignment.CenterEnd) {
+                            Text(
+                                sums[i].signed(),
+                                fontWeight = FontWeight.Bold,
+                                color = sums[i].scoreColor(),
+                            )
+                        }
+                }
         }
     }
 }

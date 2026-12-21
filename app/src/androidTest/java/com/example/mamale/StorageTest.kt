@@ -50,8 +50,13 @@ class StorageTest {
         }
     }
 
-    // 手工按 v1 结构建旧库样本，user_version 置 1，具体数据由调用方填充。
-    private fun v1Database(context: Context, name: String, json: Json, fill: (SQLiteDatabase) -> Unit) {
+    // 手工按 v1 结构建旧库样本，user_version 由样本指定，具体数据由调用方填充。
+    private fun legacyDatabase(
+        context: Context,
+        name: String,
+        version: Int = 1,
+        fill: (SQLiteDatabase) -> Unit,
+    ) {
         context.getDatabasePath(name).parentFile?.mkdirs()
         SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath(name), null).use { db ->
             db.execSQL("CREATE TABLE settings(revision INTEGER NOT NULL, theme INTEGER NOT NULL)")
@@ -74,14 +79,17 @@ class StorageTest {
                 seq INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(game,seq))"""
             )
             fill(db)
-            db.version = 1
+            db.version = version
         }
     }
 
     @Test
     fun migrateV1RewritesPresetAndKeepsData() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
+        val json = Json {
+            encodeDefaults = true
+            ignoreUnknownKeys = true
+        }
         val db = "migrate-${newId()}.db"
         try {
             val player = Player(name = "旧玩家", avatar = 3)
@@ -100,20 +108,18 @@ class StorageTest {
                                 "附加番型",
                                 true,
                                 false,
-                                listOf("门清", "无混儿", "一条龙", "清一色", "杠开", "天胡").map {
-                                    Option(it, 2)
-                                },
+                                listOf("门清", "无混儿", "一条龙", "清一色", "杠开", "天胡").map { Option(it, 2) },
                             ),
                         ),
                 )
-            v1Database(context, db, json) {
+            legacyDatabase(context, db) {
                 it.execSQL(
-                    "INSERT INTO players VALUES(?,?)",
-                    arrayOf(player.id, player.name, json.encodeToString(player))
+                    "INSERT INTO players VALUES(?,?,?)",
+                    arrayOf(player.id, player.name, json.encodeToString(player)),
                 )
                 it.execSQL(
                     "INSERT INTO rules VALUES(?,?)",
-                    arrayOf(legacy.id, json.encodeToString(legacy))
+                    arrayOf(legacy.id, json.encodeToString(legacy)),
                 )
             }
             LocalStore(context, db).use { store ->
@@ -123,11 +129,11 @@ class StorageTest {
                 assertEquals(legacy.id, rule.id)
                 assertEquals(
                     listOf("屁胡" to 1, "一条龙" to 2, "七小对" to 2, "豪华七小对" to 4),
-                    rule.groups[0].options.map { it.name to it.times }
+                    rule.groups[0].options.map { it.name to it.times },
                 )
                 assertEquals(
                     listOf("门清", "无混儿", "清一色", "杠开", "天胡"),
-                    rule.groups[1].options.map { it.name }
+                    rule.groups[1].options.map { it.name },
                 )
             }
         } finally {
@@ -138,13 +144,88 @@ class StorageTest {
     @Test
     fun migrateV1KeepsDeletedRulesEmpty() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
+        val json = Json {
+            encodeDefaults = true
+            ignoreUnknownKeys = true
+        }
         val db = "migrate-empty-${newId()}.db"
         try {
-            v1Database(context, db, json) {} // 玩法库已被用户删空，迁移后不重新生成预置玩法
+            legacyDatabase(context, db) {} // 玩法库已被用户删空，迁移后不重新生成预置玩法
             LocalStore(context, db).use { assertTrue(it.load().rules.isEmpty()) }
         } finally {
             context.deleteDatabase(db)
+        }
+    }
+
+    @Test
+    fun upgradePreservesEditedRulesAndBothSnapshots() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        for (version in 1..2) {
+            val name = "upgrade-" + newId() + ".db"
+            val legacy = Presets.legacy(version, newId())
+            val changed = legacy.copy(id = newId(), dealer = 3, cap = 8)
+            val players = (1..4).map { Player(name = "测试$it", avatar = it) }
+            val live =
+                Game(seats = players.map { it.id }, first = 0, rule = legacy, created = 2)
+                    .start()
+                    .record(Event(Kind.SELF, 1, listOf(Winner(1, mapOf(0 to setOf(0))))))
+            val past = live.copy(id = newId(), created = 1).finish()
+            try {
+                legacyDatabase(context, name, version) { db ->
+                    for (rule in listOf(legacy, changed)) db.execSQL(
+                        "INSERT INTO rules VALUES(?,?)",
+                        arrayOf(rule.id, Json.encodeToString(rule)),
+                    )
+                    for (p in players) db.execSQL(
+                        "INSERT INTO players VALUES(?,?,?)",
+                        arrayOf(p.id, p.name, Json.encodeToString(p)),
+                    )
+                    for (g in listOf(live, past)) {
+                        db.execSQL(
+                            "INSERT INTO games VALUES(?,?,?,?)",
+                            arrayOf<Any?>(
+                                g.id,
+                                g.created,
+                                g.closed,
+                                Json.encodeToString(g.copy(rounds = emptyList())),
+                            ),
+                        )
+                        g.seats.forEachIndexed { i, id ->
+                            db.execSQL("INSERT INTO seats VALUES(?,?,?)", arrayOf<Any>(g.id, id, i))
+                        }
+                        db.execSQL(
+                            "INSERT INTO rounds VALUES(?,0,?)",
+                            arrayOf(g.id, Json.encodeToString(g.rounds.single())),
+                        )
+                    }
+                }
+                LocalStore(context, name).use { store ->
+                    val book = store.load(compact = true)
+                    assertEquals(changed, book.rules.single { it.id == changed.id })
+                    val upgraded = book.rules.single { it.id == legacy.id }
+                    assertEquals(Rule.beijing().copy(id = legacy.id), upgraded)
+                    assertEquals(live, book.active)
+                    assertEquals(past.compact(), book.games.last())
+                    assertEquals(past, store.details(book.games.last()))
+                    assertEquals(listOf(-2L, 4L, -1L, -1L), past.scores)
+                    assertEquals(4.toBigInteger(), book.stats(players[1].id).points)
+                    val event = Event(Kind.SELF, 1, listOf(Winner(1, custom = mapOf(0 to 6))))
+                    val next =
+                        book
+                            .saveRule(upgraded.copy(dealer = 3))
+                            .saveRule(upgraded)
+                            .update(live, live.start().record(event))
+                    store.save(book, next)
+                }
+                LocalStore(context, name).use { store ->
+                    val book = store.load()
+                    assertNull(book.rules.single { it.id == legacy.id }.presetVersion)
+                    assertEquals(6, book.active!!.rounds.last().result!!.winners.single().custom[0])
+                    assertEquals(past, book.games.last())
+                }
+            } finally {
+                context.deleteDatabase(name)
+            }
         }
     }
 }

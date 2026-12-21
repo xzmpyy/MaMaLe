@@ -68,14 +68,12 @@ fun RuleForm(old: Rule?, save: Save, back: Action, done: Action) {
         foot = {
             if (valid.isFailure) Note(valid.exceptionOrNull()?.message.orEmpty())
             MainButton(if (old == null) "保存玩法" else "保存规则", enabled = valid.isSuccess) {
-                val rules =
-                    if (old == null) book.rules + r
-                    else book.rules.map { if (it.id == r.id) r else it }
-                save(book.copy(rules = rules), done)
+                save(book.saveRule(r), done)
             }
         },
     ) {
         Field("玩法名称", r.name) { update(r.copy(name = it)) }
+        if (old?.presetVersion != null) Note("修改并保存后转为自建玩法，以后不再跟随预置更新。")
         Note("所有倍率均为正整数。改动只用于之后新开的场次。")
         Panel {
             Title("胡牌与庄家")
@@ -98,7 +96,12 @@ fun RuleForm(old: Rule?, save: Save, back: Action, done: Action) {
             Title("杠牌 · 不封顶")
             for (k in listOf(Kind.OPEN, Kind.DARK, Kind.EXTRA)) {
                 NumberField(
-                    k.label + if (k == Kind.OPEN) " · 一人付" else " · 三人付",
+                    k.label +
+                        when (k) {
+                            Kind.OPEN -> " · 一人付"
+                            Kind.DARK -> " · 自摸三人付，接牌一人付"
+                            else -> " · 三人付"
+                        },
                     r.factors.getValue(k),
                 ) {
                     update(r.copy(factors = r.factors + (k to it)))

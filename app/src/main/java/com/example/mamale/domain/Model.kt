@@ -41,6 +41,7 @@ data class Rule(
     val factors: Map<Kind, Int> =
         Kind.entries.filter { it != Kind.DRAW }.associateWith { if (it == Kind.DARK) 2 else 1 },
     val groups: List<Group> = emptyList(),
+    val presetVersion: Int? = null,
 ) {
     fun validate() {
         require(name.isNotBlank()) { "请填写玩法名称" }
@@ -67,6 +68,11 @@ data class Rule(
         fun beijing() =
             Rule(
                 name = "北京麻将",
+                presetVersion = 3,
+                factors =
+                    Kind.entries
+                        .filter { it != Kind.DRAW }
+                        .associateWith { if (it == Kind.DARK || it == Kind.SELF) 2 else 1 },
                 groups =
                     listOf(
                         Group(
@@ -92,7 +98,12 @@ data class Rule(
 }
 
 // All participant references below are seat indices in the frozen counter-clockwise order.
-@Serializable data class Winner(val seat: Int, val choices: Map<Int, Set<Int>> = emptyMap())
+@Serializable
+data class Winner(
+    val seat: Int,
+    val choices: Map<Int, Set<Int>> = emptyMap(),
+    val custom: Map<Int, Int> = emptyMap(),
+)
 
 @Serializable
 data class Event(
@@ -135,6 +146,7 @@ data class Game(
     val rounds: List<Round> = emptyList(),
     val closed: Long? = null,
     val settlement: List<Payment> = emptyList(),
+    val summary: GameSummary? = null,
 ) {
     init {
         require(seats.size == 4 && seats.distinct().size == 4 && first in 0..3 && base > 0)
@@ -147,7 +159,23 @@ data class Game(
         get() = current?.dealer ?: rounds.lastOrNull()?.next ?: first
 
     val scores by lazy {
-        List(4) { i -> rounds.fold(0L) { sum, r -> Math.addExact(sum, r.scores[i]) } }
+        summary?.points
+            ?: List(4) { i -> rounds.fold(0L) { sum, r -> Math.addExact(sum, r.scores[i]) } }
+    }
+
+    val handCount
+        get() = summary?.hands ?: rounds.size
+
+    fun won(seat: Int) =
+        summary?.wins?.get(seat)
+            ?: rounds.count { r -> r.result?.winners.orEmpty().any { it.seat == seat } }
+
+    fun compact(): Game {
+        if (closed == null || summary != null) return this
+        return copy(
+            rounds = emptyList(),
+            summary = GameSummary(rounds.size, scores, List(4) { won(it) }),
+        )
     }
 
     private fun open() = check(closed == null) { "场次已结算" }
@@ -178,13 +206,7 @@ data class Game(
         val old = rounds[index].entries[item].event
         require(
             replacement == null ||
-                (replacement.base == old.base &&
-                    replacement.kind.ends == old.kind.ends &&
-                    // 已录赢家锁定：一炮多响可按原顺序补记赢家，不可更换或移除；杠不在此列。
-                    (!old.kind.ends ||
-                        (replacement.winners.size >= old.winners.size &&
-                            replacement.winners.subList(0, old.winners.size).map { it.seat } ==
-                                old.winners.map { it.seat })))
+                (replacement.base == old.base && replacement.kind.ends == old.kind.ends)
         )
         require(!removeRound || (old.kind.ends && replacement == null))
         require(!old.kind.ends || replacement != null || removeRound || index == rounds.lastIndex)
@@ -207,14 +229,15 @@ data class Game(
         open()
         require(!event.kind.ends) { "只能补记杠" }
         val round = rounds[index]
-        require(event.base == (round.entries.lastOrNull()?.event?.base ?: base)) {
-            "底分与该局记录不一致"
-        }
         val at = if (round.result == null) round.entries.size else round.entries.lastIndex
         val inserted =
-            round.entries.subList(0, at) + score(rule, round.dealer, event) +
+            round.entries.subList(0, at) +
+                score(rule, round.dealer, event) +
                 round.entries.subList(at, round.entries.size)
-        return copy(rounds = rounds.take(index) + round.copy(entries = inserted) + rounds.drop(index + 1))
+        return copy(
+                rounds =
+                    rounds.take(index) + round.copy(entries = inserted) + rounds.drop(index + 1)
+            )
             .also { it.scores }
     }
 
@@ -224,6 +247,8 @@ data class Game(
         return final.copy(closed = time, settlement = settle(final.scores))
     }
 }
+
+@Serializable data class GameSummary(val hands: Int, val points: List<Long>, val wins: List<Int>)
 
 data class PlayerStats(
     val sessions: Int,
@@ -249,13 +274,21 @@ data class Ledger(
         val played = games.filter { it.closed != null && id in it.seats }
         return PlayerStats(
             played.size,
-            played.sumOf { it.rounds.size },
-            played.sumOf { game ->
-                game.rounds.count { round ->
-                    round.result?.winners.orEmpty().any { game.seats[it.seat] == id }
-                }
-            },
+            played.sumOf { it.handCount },
+            played.sumOf { game -> game.won(game.seats.indexOf(id)) },
             played.sumOf { it.scores[it.seats.indexOf(id)].toBigInteger() },
+        )
+    }
+
+    fun saveRule(rule: Rule): Ledger {
+        rule.validate()
+        val previous = rules.find { it.id == rule.id }
+        if (previous == rule) return this
+        val custom = rule.copy(presetVersion = null)
+        return copy(
+            rules =
+                if (previous == null) rules + custom
+                else rules.map { if (it.id == rule.id) custom else it }
         )
     }
 

@@ -54,7 +54,9 @@ fun Mamale(vm: AppModel) {
         Surface(Modifier.fillMaxSize(), color = colors.background) {
             Box(Modifier.fillMaxSize()) {
                 if (book != null)
-                    CompositionLocalProvider(LocalBook provides book) { Workspace(book, vm::save) }
+                    CompositionLocalProvider(LocalBook provides book) {
+                        Workspace(book, vm::details, vm::save)
+                    }
                 if (state.busy) {
                     BackHandler {}
                     Box(
@@ -82,7 +84,7 @@ fun Mamale(vm: AppModel) {
 }
 
 @Composable
-internal fun Workspace(book: Ledger, save: Save) {
+internal fun Workspace(book: Ledger, loadDetails: suspend (Game) -> Game = { it }, save: Save) {
     var page by rememberSaveable { mutableStateOf(Destination.BOARD) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var gameId by rememberSaveable { mutableStateOf("") }
@@ -116,7 +118,8 @@ internal fun Workspace(book: Ledger, save: Save) {
     val showNavigation = page in tabs
     // The navigation surface draws behind the gesture bar and insets its own controls.
     val contentInsets =
-        if (showNavigation) WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+        if (showNavigation)
+            WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
         else WindowInsets.safeDrawing
     Column {
         Box(Modifier.weight(1f).windowInsetsPadding(contentInsets)) {
@@ -149,7 +152,7 @@ internal fun Workspace(book: Ledger, save: Save) {
                             Summary(history, goBack, { page = Destination.PAST_DETAILS })
                         else LaunchedEffect(Unit) { root() }
                     Destination.PAST_DETAILS ->
-                        if (history != null) Details(history, goBack)
+                        if (history != null) HistoryDetails(history, loadDetails, goBack)
                         else LaunchedEffect(Unit) { root() }
                     else ->
                         if (game == null) LaunchedEffect(Unit) { root() }
@@ -204,4 +207,13 @@ internal fun Workspace(book: Ledger, save: Save) {
             }
         }
     }
+}
+
+@Composable
+private fun HistoryDetails(game: Game, load: suspend (Game) -> Game, back: Action) {
+    var result by remember(game.id) { mutableStateOf<Result<Game>?>(null) }
+    LaunchedEffect(game.id) { result = runCatching { load(game) } }
+    val full = result?.getOrNull()
+    if (full != null) Details(full, back)
+    else Page("逐局明细", back) { Note(if (result == null) "正在读取…" else "明细读取失败，请返回重试") }
 }

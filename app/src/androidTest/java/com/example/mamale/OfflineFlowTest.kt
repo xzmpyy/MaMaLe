@@ -52,10 +52,11 @@ class OfflineFlowTest {
         tap("确认胡牌，结束本局")
         wait("开始第 2 局")
         wait("+10")
-        tap("结算本场", true)
+        tap("结算本场")
         tap("确认结算并锁定")
         wait("已结算")
         tap("逐局明细", true)
+        tap("展开", true)
         wait("阿文  暗杠")
         wait("豆豆点炮  阿文、老王  胡牌")
     }
