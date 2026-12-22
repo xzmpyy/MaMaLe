@@ -23,12 +23,7 @@ fun Winner.temporary(rule: Rule, group: Int, times: Int?): Winner {
 
 data class RecordPreview(val next: Game, val delta: List<Long>)
 
-data class RecordDraft(
-    val kind: Kind?,
-    val source: Int?,
-    val winners: List<Winner>,
-    val base: String,
-) {
+data class RecordDraft(val kind: Kind?, val source: Int?, val winners: List<Winner>) {
     fun preview(
         game: Game,
         index: Int,
@@ -61,9 +56,7 @@ data class RecordDraft(
                             }
                         }
                     }
-                val value = base.toIntOrNull()
-                require(value != null && value > 0) { "底分须为正整数" }
-                val event = Event(kind, value, winners, source)
+                val event = Event(kind, game.baseFor(index, item), winners, source)
                 when {
                     item >= 0 -> game.correct(index, item, event)
                     index >= 0 -> game.add(index, event)

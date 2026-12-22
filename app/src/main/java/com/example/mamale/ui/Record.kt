@@ -30,12 +30,7 @@ fun Record(g: Game, page: Destination, save: Save, back: Action, index: Int = -1
     }
     var deletion by rememberSaveable { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
-    var base by rememberSaveable {
-        mutableStateOf(
-            (old?.base ?: g.rounds.getOrNull(index)?.entries?.lastOrNull()?.event?.base ?: g.base)
-                .toString()
-        )
-    }
+    val base = g.baseFor(index, item)
     var single by remember { mutableStateOf(false) }
     val k = kind
     val needsSource = k == Kind.OPEN || k == Kind.DISCARD
@@ -44,7 +39,7 @@ fun Record(g: Game, page: Destination, save: Save, back: Action, index: Int = -1
     val check =
         remember(winners, source, k, deletion, g, base, index, item, names) {
             runCatching {
-                RecordDraft(k, source, winners, base).preview(g, index, item, deletion, names, kong)
+                RecordDraft(k, source, winners).preview(g, index, item, deletion, names, kong)
             }
         }
     val preview = check.getOrNull()
@@ -81,10 +76,7 @@ fun Record(g: Game, page: Destination, save: Save, back: Action, index: Int = -1
                 }
         },
     ) {
-        if (insert) {
-            Note("庄家 ${names[dealer]}")
-            Field("补记底分（仅本笔）", base, digits = true) { base = it }
-        } else Note("庄家 ${names[dealer]}   ·   底分 $base" + if (old != null) "（原记录）" else "")
+        Note("庄家 ${names[dealer]}   ·   底分 $base" + if (old != null) "（原记录）" else "")
         if (old != null) {
             if (removeWhole) Text("后面已有对局。删除此结果将移除第 ${index+1} 局及该局所有杠分。", color = colors.error)
             else if (deletion && old.kind.ends) Note("本局将重新开始记分，原杠分保留。")

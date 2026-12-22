@@ -122,7 +122,14 @@ data class Entry(val event: Event, val payments: List<Payment>) {
 }
 
 @Serializable
-data class Round(val dealer: Int, val entries: List<Entry> = emptyList()) {
+data class Round(
+    val dealer: Int,
+    val entries: List<Entry> = emptyList(),
+    // 旧版局没有快照，优先使用终局或最后一笔的底分。
+    val base: Int? = null,
+) {
+    fun lockedBase(fallback: Int) = base ?: entries.lastOrNull()?.event?.base ?: fallback
+
     val result
         get() = entries.lastOrNull()?.event?.takeIf { it.kind.ends }
 
@@ -180,10 +187,23 @@ data class Game(
 
     private fun open() = check(closed == null) { "场次已结算" }
 
+    fun changeBase(value: Int): Game {
+        open()
+        check(current == null) { "本局底分已锁定" }
+        require(value > 0) { "底分须为正整数" }
+        return copy(base = value)
+    }
+
+    fun baseFor(index: Int = -1, item: Int = -1): Int {
+        val round = if (index < 0) checkNotNull(current) else rounds[index]
+        // 更正旧版混合底分记录时保留原事件的底分。
+        return if (item >= 0) round.entries[item].event.base else round.lockedBase(base)
+    }
+
     fun start(): Game {
         open()
         check(current == null)
-        return copy(rounds = rounds + Round(dealer))
+        return copy(rounds = rounds + Round(dealer, base = base))
     }
 
     fun cancel(): Game {
@@ -194,9 +214,10 @@ data class Game(
 
     fun record(event: Event): Game {
         open()
-        require(event.base == base) { "底分已更新，请重新核对" }
+        require(event.base == baseFor()) { "底分已更新，请重新核对" }
         val round = checkNotNull(current)
-        val updated = round.copy(entries = round.entries + score(rule, dealer, event))
+        val updated =
+            round.copy(base = event.base, entries = round.entries + score(rule, dealer, event))
         return copy(rounds = rounds.dropLast(1) + updated).also { it.scores }
     }
 
@@ -219,7 +240,7 @@ data class Game(
                     val event = if (i == index && j == item) replacement else entry.event
                     event?.let { score(rule, dealer, it) }
                 }
-            rebuilt += Round(dealer, entries)
+            rebuilt += Round(dealer, entries, baseFor(i))
         }
         return copy(rounds = rebuilt).also { it.scores }
     }
@@ -229,6 +250,7 @@ data class Game(
         open()
         require(!event.kind.ends) { "只能补记杠" }
         val round = rounds[index]
+        require(event.base == baseFor(index)) { "请使用该局底分" }
         val at = if (round.result == null) round.entries.size else round.entries.lastIndex
         val inserted =
             round.entries.subList(0, at) +
@@ -236,14 +258,16 @@ data class Game(
                 round.entries.subList(at, round.entries.size)
         return copy(
                 rounds =
-                    rounds.take(index) + round.copy(entries = inserted) + rounds.drop(index + 1)
+                    rounds.take(index) +
+                        round.copy(entries = inserted, base = event.base) +
+                        rounds.drop(index + 1)
             )
             .also { it.scores }
     }
 
     fun finish(time: Long = System.currentTimeMillis()): Game {
         open()
-        val final = if (current == null) this else record(Event(Kind.DRAW, base))
+        val final = if (current == null) this else record(Event(Kind.DRAW, baseFor()))
         return final.copy(closed = time, settlement = settle(final.scores))
     }
 }
@@ -324,6 +348,7 @@ data class Ledger(
                     old.rule == next.rule &&
                     old.first == next.first)
         )
+        require(old.current == null || next == null || old.base == next.base) { "本局底分已锁定" }
         return copy(games = listOfNotNull(next) + games.filterNot { it.id == old.id })
     }
 }

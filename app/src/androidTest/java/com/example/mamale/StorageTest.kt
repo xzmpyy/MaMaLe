@@ -29,7 +29,7 @@ class StorageTest {
                     val open = initial.copy(players = players).create(game)
                     store.save(initial, open)
                     val played =
-                        game.start().record(Event(Kind.DARK, 1, listOf(Winner(1)))).copy(base = 2)
+                        game.changeBase(2).start().record(Event(Kind.DARK, 2, listOf(Winner(1))))
                     val book = open.update(game, played).copy(theme = 2, rules = emptyList())
                     store.save(open, book)
                     book
@@ -165,10 +165,13 @@ class StorageTest {
             val legacy = Presets.legacy(version, newId())
             val changed = legacy.copy(id = newId(), dealer = 3, cap = 8)
             val players = (1..4).map { Player(name = "测试$it", avatar = it) }
-            val live =
+            val original =
                 Game(seats = players.map { it.id }, first = 0, rule = legacy, created = 2)
                     .start()
                     .record(Event(Kind.SELF, 1, listOf(Winner(1, mapOf(0 to setOf(0))))))
+            // 旧版序列化的局中没有 base 字段，场次底分已经在局间改过。
+            val live =
+                original.copy(base = 2, rounds = original.rounds.map { it.copy(base = null) })
             val past = live.copy(id = newId(), created = 1).finish()
             try {
                 legacyDatabase(context, name, version) { db ->
@@ -205,11 +208,12 @@ class StorageTest {
                     val upgraded = book.rules.single { it.id == legacy.id }
                     assertEquals(Rule.beijing().copy(id = legacy.id), upgraded)
                     assertEquals(live, book.active)
+                    assertEquals(1, book.active!!.baseFor(0))
                     assertEquals(past.compact(), book.games.last())
                     assertEquals(past, store.details(book.games.last()))
                     assertEquals(listOf(-2L, 4L, -1L, -1L), past.scores)
                     assertEquals(4.toBigInteger(), book.stats(players[1].id).points)
-                    val event = Event(Kind.SELF, 1, listOf(Winner(1, custom = mapOf(0 to 6))))
+                    val event = Event(Kind.SELF, 2, listOf(Winner(1, custom = mapOf(0 to 6))))
                     val next =
                         book
                             .saveRule(upgraded.copy(dealer = 3))
@@ -220,6 +224,8 @@ class StorageTest {
                 LocalStore(context, name).use { store ->
                     val book = store.load()
                     assertNull(book.rules.single { it.id == legacy.id }.presetVersion)
+                    assertEquals(1, book.active!!.baseFor(0))
+                    assertEquals(2, book.active!!.baseFor(1))
                     assertEquals(6, book.active!!.rounds.last().result!!.winners.single().custom[0])
                     assertEquals(past, book.games.last())
                 }

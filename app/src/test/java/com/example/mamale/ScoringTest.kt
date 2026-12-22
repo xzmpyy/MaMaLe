@@ -42,8 +42,13 @@ class ScoringTest {
         expect(open, -2, 2, 0, 0)
         expect(concealed, -4, 8, -2, -2, cap = 3)
         expect(Event(Kind.EXTRA, 1, listOf(Winner(1))), -2, 4, -1, -1)
-        val next = game.start().record(concealed).copy(base = 2).record(self(win(1, 0, 3), 2))
-        assertEquals(listOf(-20L, 40L, -10L, -10L), next.scores)
+        val next =
+            game
+                .changeBase(2)
+                .start()
+                .record(concealed.copy(base = 2))
+                .record(self(win(1, 0, 3), 2))
+        assertEquals(listOf(-24L, 48L, -12L, -12L), next.scores)
         assertEquals(1, next.dealer)
         val double =
             game.copy(rule = rule.copy(cap = 3)).start().record(shot(3, win(0, 2), win(1, 0, 0)))
@@ -59,8 +64,8 @@ class ScoringTest {
 
     @Test
     fun correctAndCancel() {
-        // 首局乙胡丙点炮屁胡（丙→乙 1）；次局乙暗杠后底分改为 3，暗杠仍按记录时的底分 1 结算。
-        val g = game.start().record(shot(2, win(1))).start().record(concealed).copy(base = 3)
+        // 首局乙胡丙点炮屁胡（丙→乙 1）；次局乙暗杠，暗杠仍按记录时的底分 1 结算。
+        val g = game.start().record(shot(2, win(1))).start().record(concealed)
         assertEquals(listOf(-4L, 13L, -5L, -4L), g.scores)
         // 更正首局：点炮者改甲、乙补选门清，次局庄家与暗杠不变。
         val fixed = g.correct(0, 0, shot(0, win(1, 0, 0)))
@@ -69,7 +74,7 @@ class ScoringTest {
         assertEquals(listOf(-4L, 12L, -5L, -3L), g.correct(0, 0, shot(2, win(3))).scores)
         assertEquals(listOf(-4L, 4L, 0L, 0L), fixed.cancel().scores)
         assertEquals(fixed.cancel().scores, fixed.correct(1, 0, null).scores)
-        assertEquals(3, fixed.cancel().base)
+        assertEquals(1, fixed.cancel().base)
         assertThrows(IllegalStateException::class.java) { fixed.finish().start() }
         assertThrows(IllegalArgumentException::class.java) { fixed.correct(0, 0, null) }
         assertEquals(0, fixed.correct(0, 0, null, true).dealer)
@@ -147,8 +152,7 @@ class ScoringTest {
 
     @Test
     fun correctionAndInsert() {
-        val g =
-            game.start().record(shot(2, win(1), win(0))).start().record(concealed).copy(base = 5)
+        val g = game.start().record(shot(2, win(1), win(0))).start().record(concealed)
         val one = g.correct(0, 0, shot(2, win(1)))
         assertEquals(listOf(-4L, 13L, -5L, -4L), one.scores)
         val changed = one.correct(0, 0, draw)
@@ -156,11 +160,34 @@ class ScoringTest {
         assertEquals(listOf(-4L, 8L, -2L, -2L), changed.scores)
         assertEquals(one, changed.correct(0, 0, shot(2, win(1))))
         val added =
-            RecordDraft(Kind.DARK, null, listOf(Winner(1)), "3")
-                .preview(one, 0, -1, false, game.seats, true)
-        assertEquals(listOf(-12L, 24L, -6L, -6L), added.delta)
+            RecordDraft(Kind.DARK, null, listOf(Winner(1)))
+                .preview(one.cancel().changeBase(5), 0, -1, false, game.seats, true)
+        assertEquals(listOf(-4L, 8L, -2L, -2L), added.delta)
         assertEquals(5, added.next.base)
-        assertEquals(listOf(3, 1), added.next.rounds.first().entries.map { it.event.base })
+        assertEquals(listOf(1, 1), added.next.rounds.first().entries.map { it.event.base })
+    }
+
+    @Test
+    fun baseSurvivesReopeningAndLegacyCorrections() {
+        val first = game.start().record(draw).changeBase(2)
+        assertThrows(IllegalArgumentException::class.java) {
+            first.add(0, concealed.copy(base = 2))
+        }
+        val reopened = first.correct(0, 0, null)
+        assertThrows(IllegalStateException::class.java) { reopened.changeBase(3) }
+        assertThrows(IllegalArgumentException::class.java) { reopened.record(draw.copy(base = 2)) }
+        assertEquals(1, reopened.finish().rounds.single().result!!.base)
+        assertEquals(2, reopened.record(draw).start().baseFor())
+
+        val legacy =
+            Round(0, listOf(score(rule, 0, concealed), score(rule, 0, draw.copy(base = 3))))
+        val old = game.copy(rounds = listOf(legacy), base = 5)
+        assertEquals(1, old.baseFor(0, 0))
+        assertEquals(3, old.baseFor(0))
+        val resumed = old.correct(0, 1, null)
+        assertEquals(3, resumed.baseFor())
+        assertEquals(1, resumed.rounds.single().entries.single().event.base)
+        assertEquals(listOf(-4L, 8L, -2L, -2L), resumed.scores)
     }
 
     @Test
@@ -172,8 +199,7 @@ class ScoringTest {
                 .start()
                 .record(Event(Kind.DISCARD, Int.MAX_VALUE, listOf(win(1, 1)), 2))
         assertThrows(ArithmeticException::class.java) {
-            RecordDraft(Kind.DISCARD, 1, listOf(win(2, 1)), Int.MAX_VALUE.toString())
-                .preview(g, 0, 0, false, g.seats, false)
+            RecordDraft(Kind.DISCARD, 1, listOf(win(2, 1))).preview(g, 0, 0, false, g.seats, false)
         }
     }
 

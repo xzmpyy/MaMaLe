@@ -103,7 +103,8 @@ fun Board(game: Game?, save: Save, nav: (Destination) -> Unit) {
                     Modifier.weight(1f),
                     fontWeight = FontWeight.Bold,
                 )
-                Link("底分 ${game.base} · 修改") { dialog = "底分" }
+                if (active) Note("底分 ${game.baseFor()}")
+                else Link("底分 ${game.base} · 修改") { dialog = "底分" }
             }
             Scores(game, game.scores, last?.scores, if (active) "本局" else "上局", game.dealer)
             if (!active)
@@ -144,7 +145,7 @@ fun Board(game: Game?, save: Save, nav: (Destination) -> Unit) {
     when (dialog) {
         "流局" ->
             Confirm("本局流局？", "保留 $count 次杠，庄家继续坐庄。", "确认流局", close) {
-                save(book.update(game, game.record(Event(Kind.DRAW, game.base))), close)
+                save(book.update(game, game.record(Event(Kind.DRAW, game.baseFor()))), close)
             }
         "取消" ->
             Confirm("取消本局？", "撤回本局 $count 次杠，不计局数，庄家不变。", "撤回本局", close) {
@@ -167,12 +168,12 @@ fun Board(game: Game?, save: Save, nav: (Destination) -> Unit) {
                 text = {
                     Column {
                         Field("底分", base, digits = true) { base = it }
-                        Note("只影响之后的记分，已记录的分数不变。")
+                        Note("从下一局开始生效，开局后底分锁定。")
                     }
                 },
                 confirmButton = {
                     Button(
-                        { save(book.update(game, game.copy(base = base.toInt())), close) },
+                        { save(book.update(game, game.changeBase(base.toInt())), close) },
                         enabled = (base.toIntOrNull() ?: 0) > 0,
                     ) {
                         Text("保存")
@@ -261,11 +262,13 @@ fun Details(
         if (g.rounds.isEmpty()) Note("尚未开局")
         for (i in g.rounds.indices.reversed()) key(i) {
             val r = g.rounds[i]
+            val base = g.baseFor(i)
+            val mixed = r.entries.any { it.event.base != base }
             var expanded by rememberSaveable { mutableStateOf(false) }
             Panel {
                 Line {
                     Text(
-                        "第 ${i+1} 局 · ${names[r.dealer]}坐庄",
+                        "第 ${i+1} 局 · ${names[r.dealer]}坐庄 · 底分 $base",
                         Modifier.weight(1f),
                         fontWeight = FontWeight.Bold,
                     )
@@ -300,6 +303,7 @@ fun Details(
                             Text(entry.event.describe(names), Modifier.weight(1f))
                             if (edit != null) Link("更正") { edit(i, j) }
                         }
+                        if (mixed) Note("原底分 ${entry.event.base}")
                         entry.event.winners.forEach { w ->
                             w.custom.forEach { (group, times) ->
                                 Note(
