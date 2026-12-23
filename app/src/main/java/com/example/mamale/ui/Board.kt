@@ -225,7 +225,6 @@ fun Summary(g: Game, back: Action, details: Action, finish: ((Game) -> Unit)? = 
         back,
         foot = {
             if (finish != null) {
-                Note("结算后无法修改、删除或重开。")
                 MainButton("确认结算并锁定") { finish(result.copy(closed = System.currentTimeMillis())) }
             }
         },
@@ -240,12 +239,14 @@ fun Summary(g: Game, back: Action, details: Action, finish: ((Game) -> Unit)? = 
             if (result.settlement.isEmpty()) Note("无需转账")
             Transfers(g, result.settlement)
         }
-        Link("逐局明细", click = details)
-        g.closed?.let { Note(it.stamp() + " 结算") }
-        Panel {
-            Title("本场玩法 · " + g.rule.name)
-            Note("逆时针  " + book.names(g).joinToString(" → "))
-            RuleInfo(g.rule)
+        if (finish == null) {
+            Link("逐局明细", click = details)
+            g.closed?.let { Note(it.stamp() + " 结算") }
+            Panel {
+                Title("本场玩法 · " + g.rule.name)
+                Note("逆时针  " + book.names(g).joinToString(" → "))
+                RuleInfo(g.rule)
+            }
         }
     }
 }

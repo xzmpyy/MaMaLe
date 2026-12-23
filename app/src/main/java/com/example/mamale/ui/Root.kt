@@ -175,7 +175,11 @@ internal fun Workspace(book: Ledger, loadDetails: suspend (Game) -> Game = { it 
                                     )
                                 Destination.SETTLE ->
                                     Summary(game, goBack, { page = Destination.DETAILS }) { final ->
-                                        save(book.update(game, final)) { showHistory(final) }
+                                        save(book.update(game, final)) {
+                                            gameId = ""
+                                            tab = 0
+                                            page = Destination.BOARD
+                                        }
                                     }
                                 Destination.CORRECT ->
                                     Record(game, page, save, goBack, editRound, editItem)

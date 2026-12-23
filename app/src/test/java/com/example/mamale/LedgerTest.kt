@@ -29,6 +29,37 @@ class LedgerTest {
     }
 
     @Test
+    fun progressionAccumulatesSettledGamesInCreatedOrder() {
+        val who = people.first()
+        val one =
+            table.start()
+                .record(Event(Kind.SELF, 1, listOf(Winner(0, mapOf(0 to setOf(0))))))
+                .finish()
+                .copy(id = newId(), created = 10)
+        val two =
+            table.start()
+                .record(Event(Kind.DISCARD, 1, listOf(Winner(1, mapOf(0 to setOf(0)))), source = 0))
+                .finish()
+                .copy(id = newId(), created = 30)
+        val three =
+            table.start()
+                .record(Event(Kind.DRAW, 1))
+                .finish()
+                .copy(id = newId(), created = 20)
+        val open = table.copy(id = newId(), created = 40)
+        val book = Ledger(people, listOf(rule), listOf(open, two, one, three))
+        var total = 0L
+        val expected =
+            listOf(one, three, two).map {
+                total += it.scores[0]
+                total.toBigInteger()
+            }
+        assertEquals(expected, book.progression(who.id))
+        assertTrue(book.progression(who.id).size == 3)
+        assertEquals(emptyList<java.math.BigInteger>(), book.copy(games = listOf(open)).progression(who.id))
+    }
+
+    @Test
     fun onlySettledGamesCount() {
         val win = Event(Kind.DISCARD, 1, listOf(0, 1).map { Winner(it, mapOf(0 to setOf(0))) }, 3)
         val played = table.start().record(win).start().record(Event(Kind.DRAW, 1))

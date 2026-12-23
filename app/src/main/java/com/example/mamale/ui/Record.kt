@@ -3,9 +3,14 @@ package com.example.mamale.ui
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.mamale.domain.*
 
 @Composable
@@ -239,11 +244,44 @@ private fun TemporaryChoice(group: Group, current: Int?, apply: (Int?) -> Unit) 
         onDismissRequest = { open = false },
         title = { Text(group.name + " · 自定义") },
         text = {
-            Column {
+            Column(
+                Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Field("本次倍率（正偶数）", input, digits = true) { input = it }
-                Choices {
-                    for (n in listOf(2, 4, 6, 8, 16)) Choose("×$n", value == n) {
-                        input = n.toString()
+                Column(
+                    Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    for (row in listOf(2, 4, 6, 8, 16, 32, 64, 128).chunked(4)) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            for (n in row) {
+                                val selected = value == n
+                                Surface(
+                                    onClick = { input = n.toString() },
+                                    modifier = Modifier.weight(1f).height(48.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (selected) colors.primary else colors.surface,
+                                    border =
+                                        BorderStroke(
+                                            1.dp,
+                                            if (selected) colors.primary else colors.outlineVariant,
+                                        ),
+                                    selected = selected,
+                                ) {
+                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                        Text(
+                                            "×$n",
+                                            fontSize = 15.sp,
+                                            color = if (selected) colors.onPrimary else colors.onSurface,
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
                 if (current != null)
@@ -264,6 +302,8 @@ private fun TemporaryChoice(group: Group, current: Int?, apply: (Int?) -> Unit) 
                 Text("确定")
             }
         },
-        dismissButton = { Link("取消") { open = false } },
+        dismissButton = {
+            TextButton({ open = false }) { Text("取消", color = colors.onSurfaceVariant) }
+        },
     )
 }

@@ -11,13 +11,22 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.example.mamale.R
 import com.example.mamale.domain.*
+import java.math.BigInteger
 
 @Composable
 private fun PlayerForm(old: Player?, save: Save, close: Action, done: (Player) -> Unit) {
@@ -104,6 +113,14 @@ fun Players(save: Save, exit: Action) {
                     }
                 }
             }
+            val trend = book.progression(who.id)
+            if (trend.isNotEmpty()) {
+                Panel {
+                    Title("积分走势")
+                    Note("按已结算场次逐场累计")
+                    TrendChart(trend)
+                }
+            }
             if (book.active?.seats?.contains(who.id) == true) Note("正在参场，结束后才能归档")
             else {
                 Link(if (who.archived) "恢复玩家" else "归档玩家") {
@@ -134,22 +151,59 @@ fun Players(save: Save, exit: Action) {
                 .filter { it.archived == archived }
                 .sortedBy { (book.participation[it.id] ?: 0) * if (ascending) 1 else -1 }
         if (people.isEmpty()) Note(if (archived) "暂无归档玩家" else "点右上角新增玩家，之后每场都可以直接选择。")
-        if (people.isNotEmpty())
-            Panel {
-                people.forEach { p ->
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .clickable { selected = p.id }
-                            .padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        people.forEach { p ->
+            val stats = book.stats(p.id)
+            Surface(
+                onClick = { selected = p.id },
+                shape = corners,
+                color = colors.surface,
+                border = BorderStroke(1.dp, colors.outlineVariant),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Face(p, 44)
+                    Column(
+                        Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
-                        Face(p)
-                        Text(p.name, Modifier.weight(1f))
-                        Note("${(book.participation[p.id] ?: 0)} 场   ›")
+                        Text(
+                            p.name,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val rate =
+                            if (stats.rounds == 0) "—"
+                            else "%.1f%%".format(stats.wins * 100.0 / stats.rounds)
+                        val summary = "已结算 ${stats.sessions} 场 · 胡牌率 $rate"
+                        Text(
+                            summary,
+                            fontSize = 12.sp,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            stats.points.signed(),
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = stats.points.scoreColor(),
+                        )
+                        Text("累计净分", fontSize = 11.sp, color = colors.onSurfaceVariant)
+                    }
+                    Text("›", fontSize = 18.sp, color = colors.onSurfaceVariant)
                 }
             }
+        }
     }
 }
 
@@ -384,4 +438,127 @@ fun CreateGame(save: Save, back: Action) {
             },
             dismissButton = { Link("返回") { swap = "" } },
         )
+}
+
+@Composable
+private fun TrendChart(points: List<BigInteger>) {
+    if (points.isEmpty()) return
+    val values = listOf(BigInteger.ZERO) + points
+    val low = values.minOrNull() ?: BigInteger.ZERO
+    val high = values.maxOrNull() ?: BigInteger.ZERO
+    val allZero = low.signum() == 0 && high.signum() == 0
+    val minF = if (allZero) -1f else low.toFloat()
+    val maxF = if (allZero) 1f else high.toFloat()
+    val span = maxF - minF
+    val sessions = points.size
+    val summary = "积分走势，共 $sessions 场，当前累计 ${points.last().signed()}"
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            Modifier.fillMaxWidth().height(150.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                Modifier.width(40.dp).fillMaxHeight().padding(vertical = 2.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.End,
+            ) {
+                Text(
+                    if (allZero) "0" else high.signed(),
+                    fontSize = 11.sp,
+                    color = colors.onSurfaceVariant,
+                )
+                Text(
+                    if (allZero) "0" else low.signed(),
+                    fontSize = 11.sp,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.width(6.dp))
+            val lineColor = colors.primary
+            val errorColor = colors.error
+            val surfaceColor = colors.surface
+            val gridColor = colors.outlineVariant
+            val neutralColor = colors.onSurface
+            Canvas(
+                Modifier.weight(1f).fillMaxHeight().semantics {
+                    contentDescription = summary
+                }
+            ) {
+                val padY = 8.dp.toPx()
+                val padX = 6.dp.toPx()
+                val plotTop = padY
+                val plotBottom = size.height - padY
+                val plotHeight = plotBottom - plotTop
+                val startX = padX
+                val endX = size.width - padX
+                val plotWidth = endX - startX
+                fun xAt(i: Int) = startX + plotWidth * i / (values.size - 1)
+                fun yAt(v: Float) = plotTop + (maxF - v) / span * plotHeight
+                val zeroY = yAt(0f)
+                drawLine(
+                    gridColor,
+                    Offset(startX, zeroY),
+                    Offset(endX, zeroY),
+                    1.dp.toPx(),
+                    pathEffect =
+                        PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 6.dp.toPx())),
+                )
+                val coords = values.mapIndexed { i, v -> Offset(xAt(i), yAt(v.toFloat())) }
+                if (coords.size > 1) {
+                    val area =
+                        Path().apply {
+                            moveTo(coords.first().x, zeroY)
+                            coords.forEach { lineTo(it.x, it.y) }
+                            lineTo(coords.last().x, zeroY)
+                            close()
+                        }
+                    drawPath(
+                        area,
+                        Brush.verticalGradient(
+                            listOf(
+                                lineColor.copy(alpha = 0.18f),
+                                lineColor.copy(alpha = 0.02f),
+                            ),
+                            startY = plotTop,
+                            endY = plotBottom,
+                        ),
+                    )
+                    val line =
+                        Path().apply {
+                            moveTo(coords.first().x, coords.first().y)
+                            coords.drop(1).forEach { lineTo(it.x, it.y) }
+                        }
+                    drawPath(
+                        line,
+                        lineColor,
+                        style =
+                            Stroke(
+                                width = 2.5.dp.toPx(),
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round,
+                            ),
+                    )
+                }
+                for (i in 1 until coords.size) {
+                    val p = coords[i]
+                    val v = values[i]
+                    val dot =
+                        when {
+                            v.signum() > 0 -> lineColor
+                            v.signum() < 0 -> errorColor
+                            else -> neutralColor
+                        }
+                    drawCircle(surfaceColor, radius = 5.dp.toPx(), center = p)
+                    drawCircle(dot, radius = 3.2.dp.toPx(), center = p)
+                }
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(start = 46.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text("起点", fontSize = 11.sp, color = colors.onSurfaceVariant)
+            Text("第 $sessions 场", fontSize = 11.sp, color = colors.onSurfaceVariant)
+        }
+    }
 }

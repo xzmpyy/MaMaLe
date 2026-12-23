@@ -9,10 +9,15 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.example.mamale.R
 import com.example.mamale.domain.*
@@ -88,12 +93,22 @@ val avatars =
 
 fun Long.signed() = if (this > 0) "+$this" else toString()
 
+fun java.math.BigInteger.signed() = if (signum() > 0) "+$this" else toString()
+
 // 正分松烟绿、负分陶土红、零用正常前景色；符号仍是主要含义来源。
 @Composable
 fun Long.scoreColor() =
     when {
         this > 0 -> colors.primary
         this < 0 -> colors.error
+        else -> colors.onSurface
+    }
+
+@Composable
+fun java.math.BigInteger.scoreColor() =
+    when {
+        signum() > 0 -> colors.primary
+        signum() < 0 -> colors.error
         else -> colors.onSurface
     }
 
@@ -326,9 +341,114 @@ fun Scores(
 
 @Composable
 fun Transfers(g: Game, payments: List<Payment>) {
-    val names = LocalBook.current.names(g)
+    val book = LocalBook.current
+    if (payments.isEmpty()) {
+        Note("所有人都是 0 分，无需转账")
+        return
+    }
     for (p in payments) {
-        Text("${names[p.from]}  →  ${names[p.to]}    ${p.amount} 分", fontWeight = FontWeight.Medium)
+        TransferRow(book.player(g.seats[p.from]), book.player(g.seats[p.to]), p.amount)
         if (p.formula.isNotBlank()) Note(p.formula)
+    }
+}
+
+// 每笔转账一张卡片：底色从付款人一侧的陶土红渐变到收款人一侧的松烟绿。
+@Composable
+private fun TransferRow(from: Player, to: Player, amount: Long) {
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        Modifier.fillMaxWidth()
+            .clip(shape)
+            .background(
+                Brush.horizontalGradient(
+                    listOf(
+                        colors.error.copy(alpha = 0.26f),
+                        colors.primary.copy(alpha = 0.26f),
+                    )
+                )
+            )
+            .border(1.dp, colors.outlineVariant.copy(alpha = 0.55f), shape)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Face(from, 30)
+                    Text(
+                        from.name,
+                        Modifier.widthIn(max = 84.dp),
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = colors.surface,
+                border = BorderStroke(1.dp, colors.outlineVariant),
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    val arrowColor = colors.onSurfaceVariant
+                    Canvas(Modifier.size(13.dp)) {
+                        val stroke = 1.6.dp.toPx()
+                        val cy = size.height / 2f
+                        val tip = size.width - 1.5.dp.toPx()
+                        drawLine(
+                            arrowColor,
+                            Offset(0.5.dp.toPx(), cy),
+                            Offset(tip, cy),
+                            stroke,
+                            StrokeCap.Round,
+                        )
+                        drawLine(
+                            arrowColor,
+                            Offset(tip - 4.5.dp.toPx(), cy - 3.5.dp.toPx()),
+                            Offset(tip, cy),
+                            stroke,
+                            StrokeCap.Round,
+                        )
+                        drawLine(
+                            arrowColor,
+                            Offset(tip - 4.5.dp.toPx(), cy + 3.5.dp.toPx()),
+                            Offset(tip, cy),
+                            stroke,
+                            StrokeCap.Round,
+                        )
+                    }
+                    Text(
+                        "$amount",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onSurface,
+                    )
+                }
+            }
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Face(to, 30)
+                    Text(
+                        to.name,
+                        Modifier.widthIn(max = 84.dp),
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
     }
 }

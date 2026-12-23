@@ -68,7 +68,7 @@ data class Rule(
         fun beijing() =
             Rule(
                 name = "北京麻将",
-                presetVersion = 3,
+                presetVersion = 4,
                 factors =
                     Kind.entries
                         .filter { it != Kind.DRAW }
@@ -90,7 +90,15 @@ data class Rule(
                             "附加番型",
                             true,
                             false,
-                            listOf("门清", "无混儿", "清一色", "杠开", "天胡").map { Option(it, 2) },
+                            listOf(
+                                Option("门清", 2),
+                                Option("无混儿", 2),
+                                Option("清一色", 2),
+                                Option("杠开", 2),
+                                Option("天胡", 2),
+                                Option("明杠", 1),
+                                Option("暗杠", 2),
+                            ),
                         ),
                     ),
             )
@@ -302,6 +310,18 @@ data class Ledger(
             played.sumOf { game -> game.won(game.seats.indexOf(id)) },
             played.sumOf { it.scores[it.seats.indexOf(id)].toBigInteger() },
         )
+    }
+
+    // 已结算场次按创建时间正序，返回该玩家每场结算后的累计净分。
+    fun progression(id: String): List<java.math.BigInteger> {
+        var sum = java.math.BigInteger.ZERO
+        return games
+            .filter { it.closed != null && id in it.seats }
+            .sortedBy { it.created }
+            .map { game ->
+                sum = sum.add(game.scores[game.seats.indexOf(id)].toBigInteger())
+                sum
+            }
     }
 
     fun saveRule(rule: Rule): Ledger {

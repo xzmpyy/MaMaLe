@@ -132,7 +132,7 @@ class StorageTest {
                     rule.groups[0].options.map { it.name to it.times },
                 )
                 assertEquals(
-                    listOf("门清", "无混儿", "清一色", "杠开", "天胡"),
+                    listOf("门清", "无混儿", "清一色", "杠开", "天胡", "明杠", "暗杠"),
                     rule.groups[1].options.map { it.name },
                 )
             }
