@@ -11,13 +11,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -26,7 +19,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.example.mamale.R
 import com.example.mamale.domain.*
-import java.math.BigInteger
 
 @Composable
 private fun PlayerForm(old: Player?, save: Save, close: Action, done: (Player) -> Unit) {
@@ -100,7 +92,8 @@ fun Players(save: Save, exit: Action) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (!active)
                         DimLink(if (who.archived) "恢复玩家" else "归档玩家") {
-                            if (who.archived) save(book.savePlayer(who.copy(archived = false)), close)
+                            if (who.archived)
+                                save(book.savePlayer(who.copy(archived = false)), close)
                             else archive = true
                         }
                     Link("编辑") { editing = true }
@@ -128,7 +121,7 @@ fun Players(save: Save, exit: Action) {
                     }
                 }
             }
-            val trend = book.progression(who.id)
+            val trend = remember(book, who.id) { book.progression(who.id) }
             if (trend.isNotEmpty()) {
                 Panel {
                     Title("积分走势")
@@ -185,10 +178,7 @@ fun Players(save: Save, exit: Action) {
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Face(p, 44)
-                    Column(
-                        Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
                             p.name,
                             fontSize = 16.sp,
@@ -364,8 +354,7 @@ fun CreateGame(save: Save, back: Action) {
     var add by rememberSaveable { mutableStateOf(false) }
     var swap by rememberSaveable { mutableStateOf("") }
     val chosen = book.rules.find { it.id == rule }
-    val canCreate =
-        count == 4 && first in seats && chosen != null && (base.toIntOrNull() ?: 0) > 0
+    val canCreate = count == 4 && first in seats && chosen != null && (base.toIntOrNull() ?: 0) > 0
     Page(
         "开始一场",
         back,
@@ -458,183 +447,4 @@ fun CreateGame(save: Save, back: Action) {
             },
             dismissButton = { Link("返回") { swap = "" } },
         )
-}
-
-private const val TREND_LIMIT = 10
-
-@Composable
-private fun TrendChart(points: List<BigInteger>) {
-    if (points.isEmpty()) return
-    // 场次多时只画最近 TREND_LIMIT 场，起点取窗口之前的累计值，不把起点拉回 0。
-    val total = points.size
-    val recent = points.takeLast(TREND_LIMIT)
-    val startValue = if (total > recent.size) points[total - recent.size - 1] else BigInteger.ZERO
-    val values = listOf(startValue) + recent
-    val low = values.minOrNull() ?: BigInteger.ZERO
-    val high = values.maxOrNull() ?: BigInteger.ZERO
-    val flat = low == high
-    val minF = if (flat) low.toFloat() - 1f else low.toFloat()
-    val maxF = if (flat) high.toFloat() + 1f else high.toFloat()
-    val span = maxF - minF
-    val summary =
-        if (total > recent.size)
-            "积分走势，共 $total 场，显示最近 ${recent.size} 场，当前累计 ${points.last().signed()}"
-        else "积分走势，共 $total 场，当前累计 ${points.last().signed()}"
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(
-            Modifier.fillMaxWidth().height(150.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(
-                Modifier.width(40.dp).fillMaxHeight().padding(vertical = 2.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
-                horizontalAlignment = Alignment.End,
-            ) {
-                Text(
-                    high.signed(),
-                    fontSize = 11.sp,
-                    color = colors.onSurfaceVariant,
-                )
-                Text(
-                    low.signed(),
-                    fontSize = 11.sp,
-                    color = colors.onSurfaceVariant,
-                )
-            }
-            Spacer(Modifier.width(6.dp))
-            val lineColor = colors.primary
-            val errorColor = colors.error
-            val surfaceColor = colors.surface
-            val gridColor = colors.outlineVariant
-            val neutralColor = colors.onSurface
-            val zeroLineColor = colors.onSurfaceVariant
-            Canvas(
-                Modifier.weight(1f).fillMaxHeight().semantics {
-                    contentDescription = summary
-                }
-            ) {
-                val padY = 8.dp.toPx()
-                val padX = 6.dp.toPx()
-                val plotTop = padY
-                val plotBottom = size.height - padY
-                val plotHeight = plotBottom - plotTop
-                val startX = padX
-                val endX = size.width - padX
-                val plotWidth = endX - startX
-                fun xAt(i: Int) = startX + plotWidth * i / (values.size - 1)
-                fun yAt(v: Float) = plotTop + (maxF - v) / span * plotHeight
-                val zeroY = yAt(0f)
-                if (low.signum() <= 0 && high.signum() >= 0)
-                    drawLine(
-                        gridColor,
-                        Offset(startX, zeroY),
-                        Offset(endX, zeroY),
-                        1.dp.toPx(),
-                        pathEffect =
-                            PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 6.dp.toPx())),
-                    )
-                // 填充基线：零线在范围内时为零线，否则取靠近零的一侧边缘。
-                val baseY = zeroY.coerceIn(plotTop, plotBottom)
-                val coords = values.mapIndexed { i, v -> Offset(xAt(i), yAt(v.toFloat())) }
-                if (coords.size > 1) {
-                    // 以零线为界拆开折线：正分松烟绿，负分陶土红，零段用次要文字色。
-                    val pieces = mutableListOf<Triple<Offset, Offset, Int>>()
-                    for (i in 0 until coords.size - 1) {
-                        val a = coords[i]
-                        val b = coords[i + 1]
-                        val sa = values[i].signum()
-                        val sb = values[i + 1].signum()
-                        when {
-                            sa == sb -> pieces += Triple(a, b, sa)
-                            sa == 0 -> pieces += Triple(a, b, sb)
-                            sb == 0 -> pieces += Triple(a, b, sa)
-                            else -> {
-                                val t = (zeroY - a.y) / (b.y - a.y)
-                                val cross = Offset(a.x + (b.x - a.x) * t, zeroY)
-                                pieces += Triple(a, cross, sa)
-                                pieces += Triple(cross, b, sb)
-                            }
-                        }
-                    }
-                    fun tone(sign: Int) =
-                        when {
-                            sign > 0 -> lineColor
-                            sign < 0 -> errorColor
-                            else -> zeroLineColor
-                        }
-                    // 同号连续区段合并为一段：零线到折线之间填色，折线本身用圆角衔接。
-                    var start = 0
-                    while (start < pieces.size) {
-                        val sign = pieces[start].third
-                        var end = start
-                        while (end + 1 < pieces.size && pieces[end + 1].third == sign) end++
-                        if (sign != 0) {
-                            val area =
-                                Path().apply {
-                                    moveTo(pieces[start].first.x, baseY)
-                                    for (k in start..end) {
-                                        lineTo(pieces[k].first.x, pieces[k].first.y)
-                                        lineTo(pieces[k].second.x, pieces[k].second.y)
-                                    }
-                                    lineTo(pieces[end].second.x, baseY)
-                                    close()
-                                }
-                            val fill = tone(sign)
-                            drawPath(
-                                area,
-                                Brush.verticalGradient(
-                                    listOf(
-                                        fill.copy(alpha = 0.18f),
-                                        fill.copy(alpha = 0.02f),
-                                    ),
-                                    startY = plotTop,
-                                    endY = plotBottom,
-                                ),
-                            )
-                        }
-                        val line =
-                            Path().apply {
-                                moveTo(pieces[start].first.x, pieces[start].first.y)
-                                for (k in start..end)
-                                    lineTo(pieces[k].second.x, pieces[k].second.y)
-                            }
-                        drawPath(
-                            line,
-                            tone(sign),
-                            style =
-                                Stroke(
-                                    width = 2.5.dp.toPx(),
-                                    cap = StrokeCap.Round,
-                                    join = StrokeJoin.Round,
-                                ),
-                        )
-                        start = end + 1
-                    }
-                }
-                for (i in 1 until coords.size) {
-                    val p = coords[i]
-                    val v = values[i]
-                    val dot =
-                        when {
-                            v.signum() > 0 -> lineColor
-                            v.signum() < 0 -> errorColor
-                            else -> neutralColor
-                        }
-                    drawCircle(surfaceColor, radius = 5.dp.toPx(), center = p)
-                    drawCircle(dot, radius = 3.2.dp.toPx(), center = p)
-                }
-            }
-        }
-        Row(
-            Modifier.fillMaxWidth().padding(start = 46.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                if (total > recent.size) "第 ${total - recent.size} 场" else "起点",
-                fontSize = 11.sp,
-                color = colors.onSurfaceVariant,
-            )
-            Text("第 $total 场", fontSize = 11.sp, color = colors.onSurfaceVariant)
-        }
-    }
 }

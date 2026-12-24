@@ -9,7 +9,7 @@ import kotlinx.serialization.json.Json
 
 // Persist versioned aggregates. Closed rounds contain the actual transfers, not just inputs.
 class LocalStore(context: Context, name: String? = "mamale.db") :
-    SQLiteOpenHelper(context, name, null, 3) {
+    SQLiteOpenHelper(context, name, null, 4) {
     private val json = Json {
         encodeDefaults = true
         ignoreUnknownKeys = true
@@ -43,7 +43,7 @@ class LocalStore(context: Context, name: String? = "mamale.db") :
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        check(oldVersion in 1..2 && newVersion == 3)
+        check(oldVersion in 1..3 && newVersion == 4)
         val old = db.read<Rule>("SELECT payload FROM rules")
         Presets.upgrade(old, oldVersion)
             .filterNot { it in old }
@@ -53,6 +53,7 @@ class LocalStore(context: Context, name: String? = "mamale.db") :
                     arrayOf(json.encodeToString(it), it.id),
                 )
             }
+        if (oldVersion == 3) return
         // Backfill from stored transfers, never recompute historical results with new rules.
         db.read<Game>("SELECT payload FROM games WHERE closed IS NOT NULL").forEach { header ->
             val compact = header.copy(rounds = db.rounds(header.id)).compact()

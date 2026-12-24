@@ -9,15 +9,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.example.mamale.R
 import com.example.mamale.domain.*
@@ -360,109 +355,59 @@ fun Transfers(g: Game, payments: List<Payment>) {
         Note("所有人都是 0 分，无需转账")
         return
     }
-    for (p in payments) {
-        TransferRow(book.player(g.seats[p.from]), book.player(g.seats[p.to]), p.amount)
-        if (p.formula.isNotBlank()) Note(p.formula)
-    }
-}
 
-// 每笔转账一张卡片：底色从付款人一侧的陶土红渐变到收款人一侧的松烟绿。
-@Composable
-private fun TransferRow(from: Player, to: Player, amount: Long) {
-    val shape = RoundedCornerShape(12.dp)
-    Box(
-        Modifier.fillMaxWidth()
-            .clip(shape)
-            .background(
-                Brush.horizontalGradient(
-                    listOf(
-                        colors.error.copy(alpha = 0.26f),
-                        colors.primary.copy(alpha = 0.26f),
-                    )
-                )
-            )
-            .border(1.dp, colors.outlineVariant.copy(alpha = 0.55f), shape)
-    ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+    payments.forEachIndexed { i, p ->
+        if (i > 0) HorizontalDivider(color = colors.outlineVariant.copy(alpha = .6f))
+        val from = book.player(g.seats[p.from])
+        val to = book.player(g.seats[p.to])
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val stacked =
+                maxWidth < 270.dp ||
+                    p.amount >= 100000 ||
+                    from.name.length > 4 ||
+                    to.name.length > 4 ||
+                    androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
+                    Modifier.fillMaxWidth().heightIn(min = 40.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Face(from, 30)
+                    Party(from, Modifier.weight(1f))
                     Text(
-                        from.name,
-                        Modifier.widthIn(max = 84.dp),
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                        "→",
+                        Modifier.padding(horizontal = 8.dp),
+                        color = colors.onSurfaceVariant,
+                        fontSize = 20.sp,
                     )
+                    Party(to, Modifier.weight(1f))
+                    if (!stacked) Amount(p.amount, Modifier.width(82.dp))
                 }
-            }
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = colors.surface,
-                border = BorderStroke(1.dp, colors.outlineVariant),
-            ) {
-                Row(
-                    Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    val arrowColor = colors.onSurfaceVariant
-                    Canvas(Modifier.size(13.dp)) {
-                        val stroke = 1.6.dp.toPx()
-                        val cy = size.height / 2f
-                        val tip = size.width - 1.5.dp.toPx()
-                        drawLine(
-                            arrowColor,
-                            Offset(0.5.dp.toPx(), cy),
-                            Offset(tip, cy),
-                            stroke,
-                            StrokeCap.Round,
-                        )
-                        drawLine(
-                            arrowColor,
-                            Offset(tip - 4.5.dp.toPx(), cy - 3.5.dp.toPx()),
-                            Offset(tip, cy),
-                            stroke,
-                            StrokeCap.Round,
-                        )
-                        drawLine(
-                            arrowColor,
-                            Offset(tip - 4.5.dp.toPx(), cy + 3.5.dp.toPx()),
-                            Offset(tip, cy),
-                            stroke,
-                            StrokeCap.Round,
-                        )
-                    }
-                    Text(
-                        "$amount",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.onSurface,
-                    )
-                }
-            }
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Face(to, 30)
-                    Text(
-                        to.name,
-                        Modifier.widthIn(max = 84.dp),
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                if (stacked) Amount(p.amount, Modifier.fillMaxWidth())
             }
         }
     }
+}
+
+@Composable
+private fun Party(player: Player, modifier: Modifier) {
+    Row(
+        modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        Face(player, 28)
+        Text(player.name, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+    }
+}
+
+@Composable
+private fun Amount(value: Long, modifier: Modifier) {
+    Text(
+        "$value 分",
+        modifier,
+        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+        fontSize = 16.sp,
+        fontWeight = FontWeight.Bold,
+        color = colors.primary,
+    )
 }

@@ -83,15 +83,15 @@ class WorkflowTest {
         val table = Game(seats = players.map { it.id }, first = 0, rule = rule)
         val games =
             (1..12).map { i ->
-                table.start()
-                    .record(Event(Kind.DISCARD, 1, listOf(Winner(1, mapOf(0 to setOf(0)))), source = 2))
+                table
+                    .start()
+                    .record(
+                        Event(Kind.DISCARD, 1, listOf(Winner(1, mapOf(0 to setOf(0)))), source = 2)
+                    )
                     .finish()
                     .copy(id = newId(), created = i.toLong())
             }
-        var book by
-            mutableStateOf(
-                Ledger(players, listOf(rule), games),
-            )
+        var book by mutableStateOf(Ledger(players, listOf(rule), games))
         ui.setContent {
             MaterialTheme(colorScheme = light) {
                 CompositionLocalProvider(LocalBook provides book) {
@@ -126,7 +126,8 @@ class WorkflowTest {
         val rule = com.example.mamale.domain.Rule.beijing()
         val table = Game(seats = players.map { it.id }, first = 0, rule = rule)
         val closed =
-            table.start()
+            table
+                .start()
                 .record(Event(Kind.DISCARD, 1, listOf(Winner(1, mapOf(0 to setOf(0)))), source = 2))
                 .start()
                 .record(Event(Kind.SELF, 1, listOf(Winner(2, mapOf(0 to setOf(0))))))
@@ -134,10 +135,17 @@ class WorkflowTest {
                 .record(Event(Kind.DRAW, 1))
                 .finish()
         var book by mutableStateOf(Ledger(players, listOf(rule), listOf(closed)))
+        var loads = 0
         ui.setContent {
             MaterialTheme(colorScheme = light) {
                 CompositionLocalProvider(LocalBook provides book) {
-                    Workspace(book) { new, done ->
+                    Workspace(
+                        book,
+                        loadDetails = {
+                            loads++
+                            it
+                        },
+                    ) { new, done ->
                         book = new
                         done()
                     }
@@ -146,11 +154,37 @@ class WorkflowTest {
         }
         ui.onNodeWithText("历史").performClick()
         ui.onNodeWithText("查看结算", substring = true).performClick()
-        ui.waitUntil(5000) {
-            ui.onAllNodesWithText("积分变化").fetchSemanticsNodes().isNotEmpty()
-        }
+        ui.waitUntil(5000) { ui.onAllNodesWithText("积分变化").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithContentDescription("本场积分变化", substring = true).assertExists()
         ui.onNodeWithText("第 3 局").assertExists()
-        ui.onNodeWithText("逐局明细").assertExists()
+        val focus = ui.onNode(hasText("甲") and hasClickAction())
+        focus.performScrollTo().performClick().assertIsSelected()
+        focus.performClick().assertIsNotSelected()
+        ui.onNodeWithText("逐局明细").performScrollTo().performClick()
+        ui.onAllNodesWithText("展开").assertCountEquals(3)
+        ui.onNodeWithText("‹ 返回").performClick()
+        ui.waitForIdle()
+        Assert.assertEquals(1, loads)
+    }
+
+    @Test
+    fun allDrawsNeedNoTransfers() {
+        val players = listOf("甲", "乙", "丙", "丁").map { Player(name = it, avatar = 1) }
+        val g =
+            Game(
+                    seats = players.map { it.id },
+                    first = 0,
+                    rule = com.example.mamale.domain.Rule.beijing(),
+                )
+                .start()
+                .finish()
+        val book = Ledger(players, listOf(g.rule), listOf(g))
+        ui.setContent {
+            MaterialTheme(colorScheme = dark) {
+                CompositionLocalProvider(LocalBook provides book) { Summary(g, {}, {}) }
+            }
+        }
+        ui.onAllNodesWithText("无需转账", substring = true).assertCountEquals(1)
+        ui.onNodeWithText("共 0 笔").assertExists()
     }
 }

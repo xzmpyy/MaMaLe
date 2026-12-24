@@ -9,15 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import com.example.mamale.R
@@ -262,8 +254,10 @@ fun Summary(g: Game, back: Action, details: Action, finish: ((Game) -> Unit)? = 
         Note("${g.created.stamp()} 开场  ·  共 ${g.handCount} 局")
         Scores(g, g.scores, total = "最终积分")
         Panel {
-            Title("结算方案  ·  ${result.settlement.size} 笔")
-            if (result.settlement.isEmpty()) Note("无需转账")
+            Line {
+                Box(Modifier.weight(1f)) { Title("结算方案") }
+                Note("共 ${result.settlement.size} 笔")
+            }
             Transfers(g, result.settlement)
         }
         if (finish == null) {
@@ -271,7 +265,7 @@ fun Summary(g: Game, back: Action, details: Action, finish: ((Game) -> Unit)? = 
             g.closed?.let { Note(it.stamp() + " 结算") }
             Panel {
                 Title("本场玩法 · " + g.rule.name)
-                RuleInfo(g.rule, summary = false)
+                RuleInfo(g.rule)
             }
             OutlinedButton(
                 details,
@@ -279,116 +273,6 @@ fun Summary(g: Game, back: Action, details: Action, finish: ((Game) -> Unit)? = 
                 shape = corners,
             ) {
                 Text("逐局明细")
-            }
-        }
-    }
-}
-
-// 本场积分变化：四人各一色，只画折线不打点，横轴为逐局推进（不限局数），含 0 分线。
-@Composable
-private fun SessionTrend(g: Game) {
-    if (g.rounds.isEmpty()) return
-    val names = LocalBook.current.names(g)
-    val series =
-        remember(g) {
-            val sums = LongArray(4)
-            val lines = List(4) { mutableListOf(0L) }
-            for (r in g.rounds) {
-                for (i in 0..3) {
-                    sums[i] = Math.addExact(sums[i], r.scores[i])
-                    lines[i] += sums[i]
-                }
-            }
-            lines.map { it.toList() }
-        }
-    val all = series.flatten()
-    val low = minOf(0L, all.min())
-    val high = maxOf(0L, all.max())
-    val flat = low == high
-    val minF = if (flat) -1f else low.toFloat()
-    val maxF = if (flat) 1f else high.toFloat()
-    val span = maxF - minF
-    val rounds = g.rounds.size
-    val summary =
-        "本场积分变化，共 $rounds 局：" +
-            names.indices.joinToString("，") { names[it] + " " + series[it].last().signed() }
-    val lines = seriesColors
-    Panel {
-        Title("积分变化")
-        Note("每局结束后的累计净分")
-        Row(
-            Modifier.fillMaxWidth().height(150.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(
-                Modifier.width(40.dp).fillMaxHeight().padding(vertical = 2.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
-                horizontalAlignment = Alignment.End,
-            ) {
-                Text(high.signed(), fontSize = 11.sp, color = colors.onSurfaceVariant)
-                Text(low.signed(), fontSize = 11.sp, color = colors.onSurfaceVariant)
-            }
-            Spacer(Modifier.width(6.dp))
-            val gridColor = colors.outlineVariant
-            Canvas(
-                Modifier.weight(1f).fillMaxHeight().semantics {
-                    contentDescription = summary
-                }
-            ) {
-                val padY = 8.dp.toPx()
-                val padX = 6.dp.toPx()
-                val plotTop = padY
-                val plotBottom = size.height - padY
-                val plotHeight = plotBottom - plotTop
-                val startX = padX
-                val endX = size.width - padX
-                val plotWidth = endX - startX
-                fun xAt(i: Int) = startX + plotWidth * i / rounds
-                fun yAt(v: Float) = plotTop + (maxF - v) / span * plotHeight
-                drawLine(
-                    gridColor,
-                    Offset(startX, yAt(0f)),
-                    Offset(endX, yAt(0f)),
-                    1.dp.toPx(),
-                    pathEffect =
-                        PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 6.dp.toPx())),
-                )
-                for (seat in 0..3) {
-                    val path = Path()
-                    series[seat].forEachIndexed { i, v ->
-                        val x = xAt(i)
-                        val y = yAt(v.toFloat())
-                        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                    }
-                    drawPath(
-                        path,
-                        lines[seat],
-                        style =
-                            Stroke(
-                                width = 2.5.dp.toPx(),
-                                cap = StrokeCap.Round,
-                                join = StrokeJoin.Round,
-                            ),
-                    )
-                }
-            }
-        }
-        Row(
-            Modifier.fillMaxWidth().padding(start = 46.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text("开局", fontSize = 11.sp, color = colors.onSurfaceVariant)
-            Text("第 $rounds 局", fontSize = 11.sp, color = colors.onSurfaceVariant)
-        }
-        Choices {
-            names.forEachIndexed { i, n ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Box(Modifier.width(14.dp).height(3.dp).background(lines[i], RoundedCornerShape(50)))
-                    Text(n, fontSize = 13.sp, color = colors.onSurfaceVariant)
-                }
             }
         }
     }

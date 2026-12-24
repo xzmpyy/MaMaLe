@@ -37,6 +37,8 @@ object Presets {
     }
 
     fun upgrade(old: List<Rule>, version: Int): List<Rule> {
+        if (version == 3)
+            return old.map { if (it.presetVersion == 3) Rule.beijing().copy(id = it.id) else it }
         val target = old.singleOrNull { it == legacy(version, it.id) } ?: return old
         return old.map { if (it.id == target.id) Rule.beijing().copy(id = it.id) else it }
     }

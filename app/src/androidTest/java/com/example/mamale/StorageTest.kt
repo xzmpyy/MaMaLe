@@ -234,4 +234,33 @@ class StorageTest {
             }
         }
     }
+
+    @Test
+    fun upgradeTaggedPresetOnly() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "upgrade-" + newId() + ".db"
+        val current = Rule.beijing()
+        val previous =
+            current.copy(
+                presetVersion = 3,
+                groups =
+                    current.groups.map {
+                        if (it.multi) it.copy(options = it.options.dropLast(2)) else it
+                    },
+            )
+        val custom = previous.copy(id = newId(), presetVersion = null)
+        try {
+            legacyDatabase(context, name, 3) { db ->
+                for (rule in listOf(previous, custom)) db.execSQL(
+                    "INSERT INTO rules VALUES(?,?)",
+                    arrayOf(rule.id, Json.encodeToString(rule)),
+                )
+            }
+            LocalStore(context, name).use {
+                assertEquals(setOf(current, custom), it.load().rules.toSet())
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
 }
