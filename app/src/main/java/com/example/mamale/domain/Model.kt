@@ -129,12 +129,29 @@ data class Entry(val event: Event, val payments: List<Payment>) {
     val delta by lazy { totals(payments) }
 }
 
+// 彩头：多对多同分转账，每位付款人分别向每位收款人各付 amount。
+@Serializable
+data class Bonus(val from: List<Int>, val to: List<Int>, val amount: Long) {
+    fun payments(): List<Payment> {
+        require(amount > 0) { "分数须为正整数" }
+        require(from.isNotEmpty() && to.isNotEmpty()) { "请选择付款人和收款人" }
+        require((from + to).all { it in 0..3 }) { "玩家无效" }
+        require(from.distinct().size == from.size && to.distinct().size == to.size)
+        require(from.none { it in to }) { "付款人和收款人不能是同一人" }
+        return from.flatMap { f -> to.map { t -> Payment(f, t, amount, "彩头") } }
+    }
+
+    fun delta(): List<Long> = totals(payments())
+}
+
 @Serializable
 data class Round(
     val dealer: Int,
     val entries: List<Entry> = emptyList(),
     // 旧版局没有快照，优先使用终局或最后一笔的底分。
     val base: Int? = null,
+    // 彩头属于当前局，计入本局得分；缺省为空兼容旧数据。
+    val bonuses: List<Bonus> = emptyList(),
 ) {
     fun lockedBase(fallback: Int) = base ?: entries.lastOrNull()?.event?.base ?: fallback
 
@@ -147,7 +164,9 @@ data class Round(
                 dealer
             else (dealer + 1) % 4
 
-    val scores by lazy { totals(entries.flatMap { it.payments }) }
+    val scores by lazy {
+        totals(entries.flatMap { it.payments } + bonuses.flatMap { it.payments() })
+    }
 }
 
 @Serializable
@@ -229,6 +248,36 @@ data class Game(
         return copy(rounds = rounds.dropLast(1) + updated).also { it.scores }
     }
 
+    private fun currentRound(change: (Round) -> Round): Game {
+        val round = checkNotNull(current) { "请先开始本局" }
+        val updated = change(round)
+        return copy(rounds = rounds.dropLast(1) + updated).also { it.scores }
+    }
+
+    // 彩头属于当前局：立即计入本局得分，可更正、删除；取消本局一并撤回，流局保留。
+    fun addBonus(bonus: Bonus): Game {
+        open()
+        bonus.payments()
+        return currentRound { it.copy(bonuses = it.bonuses + bonus) }
+    }
+
+    fun updateBonus(index: Int, bonus: Bonus): Game {
+        open()
+        bonus.payments()
+        return currentRound { round ->
+            require(index in round.bonuses.indices) { "彩头记录不存在" }
+            round.copy(bonuses = round.bonuses.toMutableList().also { it[index] = bonus })
+        }
+    }
+
+    fun removeBonus(index: Int): Game {
+        open()
+        return currentRound { round ->
+            require(index in round.bonuses.indices) { "彩头记录不存在" }
+            round.copy(bonuses = round.bonuses.filterIndexed { i, _ -> i != index })
+        }
+    }
+
     // Removing a past terminal event must not leave two concurrent rounds.
     fun correct(index: Int, item: Int, replacement: Event?, removeRound: Boolean = false): Game {
         open()
@@ -248,7 +297,7 @@ data class Game(
                     val event = if (i == index && j == item) replacement else entry.event
                     event?.let { score(rule, dealer, it) }
                 }
-            rebuilt += Round(dealer, entries, baseFor(i))
+            rebuilt += Round(dealer, entries, baseFor(i), rounds[i].bonuses)
         }
         return copy(rounds = rebuilt).also { it.scores }
     }

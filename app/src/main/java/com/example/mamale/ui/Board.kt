@@ -24,10 +24,11 @@ fun Board(game: Game?, save: Save, nav: (Destination) -> Unit) {
     Page(
         if (game == null) "麻麻乐" else if (active) "第 ${game.rounds.size} 局" else "等待开局",
         right = {
-            Link("主题") { dialog = "主题" }
-            if (game != null) {
-                if (active) Link("取消本局") { dialog = "取消" } else Link("删除本场") { dialog = "删除" }
-            }
+            if (game == null) Link("主题") { dialog = "主题" }
+            else if (active) {
+                DimLink("取消本局") { dialog = "取消" }
+                Link("彩头") { nav(Destination.BONUS) }
+            } else DimLink("删除本场") { dialog = "删除" }
         },
         foot = {
             if (game != null) {
@@ -45,15 +46,16 @@ fun Board(game: Game?, save: Save, nav: (Destination) -> Unit) {
                     }
                 else
                     Line {
+                        // 小按钮按内容自适应宽度且不换行，主按钮占用剩余宽度。
                         OutlinedButton(
                             { nav(Destination.SETTLE) },
-                            Modifier.weight(1f).heightIn(min = 50.dp),
+                            Modifier.heightIn(min = 50.dp),
                             shape = corners,
-                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp),
                         ) {
-                            Text("结算本场", fontSize = 13.sp)
+                            Text("结算本场", fontSize = 13.sp, maxLines = 1, softWrap = false)
                         }
-                        MainButton("开始第 ${game.rounds.size + 1} 局", Modifier.weight(4f)) {
+                        MainButton("开始第 ${game.rounds.size + 1} 局", Modifier.weight(1f)) {
                             save(book.update(game, game.start())) {}
                         }
                     }
@@ -142,13 +144,32 @@ fun Board(game: Game?, save: Save, nav: (Destination) -> Unit) {
         )
     if (game == null) return
     val count = game.current?.entries?.size ?: 0
+    val bonusCount = game.current?.bonuses?.size ?: 0
+    val kept =
+        buildList {
+                if (count > 0) add("$count 次杠")
+                if (bonusCount > 0) add("$bonusCount 条彩头")
+            }
+            .joinToString("、")
     when (dialog) {
         "流局" ->
-            Confirm("本局流局？", "保留 $count 次杠，庄家继续坐庄。", "确认流局", close) {
+            Confirm(
+                "本局流局？",
+                (if (kept.isEmpty()) "" else "保留 $kept，") + "庄家继续坐庄。",
+                "确认流局",
+                close,
+            ) {
                 save(book.update(game, game.record(Event(Kind.DRAW, game.baseFor()))), close)
             }
         "取消" ->
-            Confirm("取消本局？", "撤回本局 $count 次杠，不计局数，庄家不变。", "撤回本局", close) {
+            Confirm(
+                "取消本局？",
+                "撤回第 ${game.rounds.size} 局" +
+                    (if (kept.isEmpty()) "" else "及其中 $kept") +
+                    "，不计入局数，庄家不变。",
+                "撤回本局",
+                close,
+            ) {
                 save(book.update(game, game.cancel()), close)
             }
         "删除" ->
@@ -249,7 +270,16 @@ fun Summary(g: Game, back: Action, details: Action, finish: ((Game) -> Unit)? = 
         },
     ) {
         g.current?.let {
-            Text("第 ${g.handCount} 局将按流局结束，保留 ${it.entries.size} 次杠。", color = colors.error)
+            val extra =
+                buildList {
+                        if (it.entries.isNotEmpty()) add("${it.entries.size} 次杠")
+                        if (it.bonuses.isNotEmpty()) add("${it.bonuses.size} 条彩头")
+                    }
+                    .joinToString("、")
+            Text(
+                "第 ${g.handCount} 局将按流局结束" + (if (extra.isEmpty()) "" else "，保留 $extra") + "。",
+                color = colors.error,
+            )
         }
         Note("${g.created.stamp()} 开场  ·  共 ${g.handCount} 局")
         Scores(g, g.scores, total = "最终积分")
@@ -323,6 +353,10 @@ fun Details(
                                 )
                             }
                         }
+                    }
+                    r.bonuses.forEach { bonus ->
+                        HorizontalDivider()
+                        Text("彩头  ·  " + bonus.describe(names))
                     }
                     if (insert != null) {
                         HorizontalDivider()

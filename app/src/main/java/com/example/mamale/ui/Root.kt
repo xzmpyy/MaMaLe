@@ -32,6 +32,7 @@ enum class Destination(val title: String) {
     CORRECT("更正"),
     KONG("记杠"),
     WIN("胡牌"),
+    BONUS("彩头"),
 }
 
 @Composable
@@ -204,6 +205,9 @@ internal fun Workspace(book: Ledger, loadDetails: suspend (Game) -> Game = { it 
                                     Record(game, page, save, goBack, editRound, editItem)
                                 Destination.KONG,
                                 Destination.WIN -> Record(game, page, save, goBack)
+                                Destination.BONUS ->
+                                    if (game.current == null) LaunchedEffect(Unit) { root() }
+                                    else BonusPage(game, save, goBack)
                                 else -> error("invalid route")
                             }
                         }

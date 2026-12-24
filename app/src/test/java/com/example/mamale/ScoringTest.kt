@@ -99,6 +99,54 @@ class ScoringTest {
     }
 
     @Test
+    fun bonusBelongsToCurrentRound() {
+        // 多人付出、多人收到，每人付给每位收款人同样分数。
+        val bonus = Bonus(listOf(0, 1), listOf(2, 3), 5)
+        assertEquals(4, bonus.payments().size)
+        assertEquals(listOf(-10L, -10L, 10L, 10L), bonus.delta())
+
+        val g = game.start().record(open).addBonus(bonus)
+        assertEquals(listOf(-12L, -8L, 10L, 10L), g.scores)
+        assertEquals(listOf(-12L, -8L, 10L, 10L), g.rounds.last().scores)
+        assertEquals(0, g.dealer)
+
+        // 更正与删除只影响当前局得分。
+        val edited = g.updateBonus(0, Bonus(listOf(2), listOf(3), 3))
+        assertEquals(listOf(-2L, 2L, -3L, 3L), edited.scores)
+        assertEquals(listOf(-2L, 2L, 0L, 0L), g.removeBonus(0).scores)
+
+        // 取消本局一并撤回，流局保留；更正本局事件时彩头保留。
+        assertEquals(listOf(0L, 0L, 0L, 0L), g.cancel().scores)
+        val drawn = g.record(draw)
+        assertEquals(listOf(-12L, -8L, 10L, 10L), drawn.scores)
+        assertEquals(listOf(bonus), drawn.rounds.single().bonuses)
+        val corrected = g.correct(0, 0, concealed)
+        assertEquals(listOf(bonus), corrected.rounds.single().bonuses)
+        assertEquals(listOf(-14L, -2L, 8L, 8L), corrected.scores)
+
+        // 非法输入与无当前局、已结算场次均拒绝。
+        for (bad in
+            listOf(
+                Bonus(emptyList(), listOf(1), 5),
+                Bonus(listOf(0), emptyList(), 5),
+                Bonus(listOf(0), listOf(0), 5),
+                Bonus(listOf(0, 0), listOf(1), 5),
+                Bonus(listOf(0), listOf(4), 5),
+                Bonus(listOf(0), listOf(1), 0),
+                Bonus(listOf(0), listOf(1), -3),
+            )) {
+            assertThrows(IllegalArgumentException::class.java) { game.start().addBonus(bad) }
+        }
+        assertThrows(IllegalStateException::class.java) { game.addBonus(bonus) }
+        assertThrows(IllegalStateException::class.java) { g.finish().addBonus(bonus) }
+        assertThrows(IllegalArgumentException::class.java) { g.updateBonus(1, bonus) }
+        assertThrows(IllegalArgumentException::class.java) { g.removeBonus(1) }
+        assertThrows(ArithmeticException::class.java) {
+            game.start().addBonus(Bonus(listOf(0, 1), listOf(2, 3), Long.MAX_VALUE))
+        }
+    }
+
+    @Test
     fun invalidInputs() {
         for (event in
             listOf(
