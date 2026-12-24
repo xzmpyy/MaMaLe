@@ -86,12 +86,27 @@ fun Players(save: Save, exit: Action) {
     var selected by rememberSaveable { mutableStateOf("") }
     var editing by rememberSaveable { mutableStateOf(false) }
     var delete by remember { mutableStateOf(false) }
+    var archive by remember { mutableStateOf(false) }
     val who = book.players.find { it.id == selected }
     val close: Action = { selected = "" }
     if (editing) PlayerForm(who, save, { editing = false }) { editing = false }
     if (who != null) {
         val (sessions, hands, wins, points) = book.stats(who.id)
-        Page("玩家资料", close, { Link("编辑") { editing = true } }) {
+        val active = book.active?.seats?.contains(who.id) == true
+        Page(
+            "玩家资料",
+            close,
+            {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!active)
+                        DimLink(if (who.archived) "恢复玩家" else "归档玩家") {
+                            if (who.archived) save(book.savePlayer(who.copy(archived = false)), close)
+                            else archive = true
+                        }
+                    Link("编辑") { editing = true }
+                }
+            },
+        ) {
             Panel {
                 Line {
                     Face(who, 56)
@@ -117,22 +132,27 @@ fun Players(save: Save, exit: Action) {
             if (trend.isNotEmpty()) {
                 Panel {
                     Title("积分走势")
-                    Note("按已结算场次逐场累计")
+                    Note(
+                        if (trend.size > TREND_LIMIT) "按已结算场次逐场累计 · 显示最近 $TREND_LIMIT 场"
+                        else "按已结算场次逐场累计"
+                    )
                     TrendChart(trend)
                 }
             }
-            if (book.active?.seats?.contains(who.id) == true) Note("正在参场，结束后才能归档")
-            else {
-                Link(if (who.archived) "恢复玩家" else "归档玩家") {
-                    save(book.savePlayer(who.copy(archived = !who.archived)), close)
-                }
-                if (sessions == 0) Link("删除玩家", true) { delete = true }
-            }
+            if (active) Note("正在参场，结束后才能归档")
+            else if (sessions == 0) Link("删除玩家", true) { delete = true }
         }
         if (delete)
             Confirm("删除${who.name}？", "删除后无法恢复。", "删除", { delete = false }) {
                 save(book.deletePlayer(who.id)) {
                     delete = false
+                    close()
+                }
+            }
+        if (archive)
+            Confirm("归档${who.name}？", "归档后不会出现在开场名单，战绩保留，可随时恢复。", "归档", { archive = false }) {
+                save(book.savePlayer(who.copy(archived = true))) {
+                    archive = false
                     close()
                 }
             }
@@ -440,18 +460,26 @@ fun CreateGame(save: Save, back: Action) {
         )
 }
 
+private const val TREND_LIMIT = 10
+
 @Composable
 private fun TrendChart(points: List<BigInteger>) {
     if (points.isEmpty()) return
-    val values = listOf(BigInteger.ZERO) + points
+    // 场次多时只画最近 TREND_LIMIT 场，起点取窗口之前的累计值，不把起点拉回 0。
+    val total = points.size
+    val recent = points.takeLast(TREND_LIMIT)
+    val startValue = if (total > recent.size) points[total - recent.size - 1] else BigInteger.ZERO
+    val values = listOf(startValue) + recent
     val low = values.minOrNull() ?: BigInteger.ZERO
     val high = values.maxOrNull() ?: BigInteger.ZERO
-    val allZero = low.signum() == 0 && high.signum() == 0
-    val minF = if (allZero) -1f else low.toFloat()
-    val maxF = if (allZero) 1f else high.toFloat()
+    val flat = low == high
+    val minF = if (flat) low.toFloat() - 1f else low.toFloat()
+    val maxF = if (flat) high.toFloat() + 1f else high.toFloat()
     val span = maxF - minF
-    val sessions = points.size
-    val summary = "积分走势，共 $sessions 场，当前累计 ${points.last().signed()}"
+    val summary =
+        if (total > recent.size)
+            "积分走势，共 $total 场，显示最近 ${recent.size} 场，当前累计 ${points.last().signed()}"
+        else "积分走势，共 $total 场，当前累计 ${points.last().signed()}"
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             Modifier.fillMaxWidth().height(150.dp),
@@ -463,12 +491,12 @@ private fun TrendChart(points: List<BigInteger>) {
                 horizontalAlignment = Alignment.End,
             ) {
                 Text(
-                    if (allZero) "0" else high.signed(),
+                    high.signed(),
                     fontSize = 11.sp,
                     color = colors.onSurfaceVariant,
                 )
                 Text(
-                    if (allZero) "0" else low.signed(),
+                    low.signed(),
                     fontSize = 11.sp,
                     color = colors.onSurfaceVariant,
                 )
@@ -479,6 +507,7 @@ private fun TrendChart(points: List<BigInteger>) {
             val surfaceColor = colors.surface
             val gridColor = colors.outlineVariant
             val neutralColor = colors.onSurface
+            val zeroLineColor = colors.onSurfaceVariant
             Canvas(
                 Modifier.weight(1f).fillMaxHeight().semantics {
                     contentDescription = summary
@@ -495,49 +524,92 @@ private fun TrendChart(points: List<BigInteger>) {
                 fun xAt(i: Int) = startX + plotWidth * i / (values.size - 1)
                 fun yAt(v: Float) = plotTop + (maxF - v) / span * plotHeight
                 val zeroY = yAt(0f)
-                drawLine(
-                    gridColor,
-                    Offset(startX, zeroY),
-                    Offset(endX, zeroY),
-                    1.dp.toPx(),
-                    pathEffect =
-                        PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 6.dp.toPx())),
-                )
+                if (low.signum() <= 0 && high.signum() >= 0)
+                    drawLine(
+                        gridColor,
+                        Offset(startX, zeroY),
+                        Offset(endX, zeroY),
+                        1.dp.toPx(),
+                        pathEffect =
+                            PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 6.dp.toPx())),
+                    )
+                // 填充基线：零线在范围内时为零线，否则取靠近零的一侧边缘。
+                val baseY = zeroY.coerceIn(plotTop, plotBottom)
                 val coords = values.mapIndexed { i, v -> Offset(xAt(i), yAt(v.toFloat())) }
                 if (coords.size > 1) {
-                    val area =
-                        Path().apply {
-                            moveTo(coords.first().x, zeroY)
-                            coords.forEach { lineTo(it.x, it.y) }
-                            lineTo(coords.last().x, zeroY)
-                            close()
+                    // 以零线为界拆开折线：正分松烟绿，负分陶土红，零段用次要文字色。
+                    val pieces = mutableListOf<Triple<Offset, Offset, Int>>()
+                    for (i in 0 until coords.size - 1) {
+                        val a = coords[i]
+                        val b = coords[i + 1]
+                        val sa = values[i].signum()
+                        val sb = values[i + 1].signum()
+                        when {
+                            sa == sb -> pieces += Triple(a, b, sa)
+                            sa == 0 -> pieces += Triple(a, b, sb)
+                            sb == 0 -> pieces += Triple(a, b, sa)
+                            else -> {
+                                val t = (zeroY - a.y) / (b.y - a.y)
+                                val cross = Offset(a.x + (b.x - a.x) * t, zeroY)
+                                pieces += Triple(a, cross, sa)
+                                pieces += Triple(cross, b, sb)
+                            }
                         }
-                    drawPath(
-                        area,
-                        Brush.verticalGradient(
-                            listOf(
-                                lineColor.copy(alpha = 0.18f),
-                                lineColor.copy(alpha = 0.02f),
-                            ),
-                            startY = plotTop,
-                            endY = plotBottom,
-                        ),
-                    )
-                    val line =
-                        Path().apply {
-                            moveTo(coords.first().x, coords.first().y)
-                            coords.drop(1).forEach { lineTo(it.x, it.y) }
+                    }
+                    fun tone(sign: Int) =
+                        when {
+                            sign > 0 -> lineColor
+                            sign < 0 -> errorColor
+                            else -> zeroLineColor
                         }
-                    drawPath(
-                        line,
-                        lineColor,
-                        style =
-                            Stroke(
-                                width = 2.5.dp.toPx(),
-                                cap = StrokeCap.Round,
-                                join = StrokeJoin.Round,
-                            ),
-                    )
+                    // 同号连续区段合并为一段：零线到折线之间填色，折线本身用圆角衔接。
+                    var start = 0
+                    while (start < pieces.size) {
+                        val sign = pieces[start].third
+                        var end = start
+                        while (end + 1 < pieces.size && pieces[end + 1].third == sign) end++
+                        if (sign != 0) {
+                            val area =
+                                Path().apply {
+                                    moveTo(pieces[start].first.x, baseY)
+                                    for (k in start..end) {
+                                        lineTo(pieces[k].first.x, pieces[k].first.y)
+                                        lineTo(pieces[k].second.x, pieces[k].second.y)
+                                    }
+                                    lineTo(pieces[end].second.x, baseY)
+                                    close()
+                                }
+                            val fill = tone(sign)
+                            drawPath(
+                                area,
+                                Brush.verticalGradient(
+                                    listOf(
+                                        fill.copy(alpha = 0.18f),
+                                        fill.copy(alpha = 0.02f),
+                                    ),
+                                    startY = plotTop,
+                                    endY = plotBottom,
+                                ),
+                            )
+                        }
+                        val line =
+                            Path().apply {
+                                moveTo(pieces[start].first.x, pieces[start].first.y)
+                                for (k in start..end)
+                                    lineTo(pieces[k].second.x, pieces[k].second.y)
+                            }
+                        drawPath(
+                            line,
+                            tone(sign),
+                            style =
+                                Stroke(
+                                    width = 2.5.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round,
+                                ),
+                        )
+                        start = end + 1
+                    }
                 }
                 for (i in 1 until coords.size) {
                     val p = coords[i]
@@ -557,8 +629,12 @@ private fun TrendChart(points: List<BigInteger>) {
             Modifier.fillMaxWidth().padding(start = 46.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text("起点", fontSize = 11.sp, color = colors.onSurfaceVariant)
-            Text("第 $sessions 场", fontSize = 11.sp, color = colors.onSurfaceVariant)
+            Text(
+                if (total > recent.size) "第 ${total - recent.size} 场" else "起点",
+                fontSize = 11.sp,
+                color = colors.onSurfaceVariant,
+            )
+            Text("第 $total 场", fontSize = 11.sp, color = colors.onSurfaceVariant)
         }
     }
 }

@@ -9,7 +9,15 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import com.example.mamale.R
@@ -193,6 +201,26 @@ fun Event.describe(names: List<String>) =
         )
         .joinToString("  ")
 
+// 四人得失标签：底色低透明度、文字全饱和，正分松烟绿、负分陶土红、零用雾青。
+@Composable
+private fun ScoreTag(name: String, value: Long) {
+    val (bg, fg) =
+        when {
+            value > 0 -> colors.primary.copy(alpha = 0.14f) to colors.primary
+            value < 0 -> colors.error.copy(alpha = 0.14f) to colors.error
+            else -> colors.secondaryContainer to colors.onSurface
+        }
+    Surface(shape = RoundedCornerShape(8.dp), color = bg) {
+        Text(
+            name + " " + value.signed(),
+            Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            color = fg,
+        )
+    }
+}
+
 @Composable
 fun History(show: (Game) -> Unit) {
     val book = LocalBook.current
@@ -207,7 +235,7 @@ fun History(show: (Game) -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Title(g.created.stamp())
-                    Text(book.names(g).joinToString("、"))
+                    Choices { book.names(g).forEachIndexed { i, n -> ScoreTag(n, g.scores[i]) } }
                     Note("${g.rule.name}  ·  ${g.handCount} 局  ·  查看结算 ›")
                 }
             }
@@ -218,7 +246,6 @@ fun History(show: (Game) -> Unit) {
 
 @Composable
 fun Summary(g: Game, back: Action, details: Action, finish: ((Game) -> Unit)? = null) {
-    val book = LocalBook.current
     val result = remember(g) { if (g.closed == null) g.finish() else g }
     Page(
         if (finish == null) "已结算" else "核对结算",
@@ -240,12 +267,128 @@ fun Summary(g: Game, back: Action, details: Action, finish: ((Game) -> Unit)? = 
             Transfers(g, result.settlement)
         }
         if (finish == null) {
-            Link("逐局明细", click = details)
+            SessionTrend(g)
             g.closed?.let { Note(it.stamp() + " 结算") }
             Panel {
                 Title("本场玩法 · " + g.rule.name)
-                Note("逆时针  " + book.names(g).joinToString(" → "))
-                RuleInfo(g.rule)
+                RuleInfo(g.rule, summary = false)
+            }
+            OutlinedButton(
+                details,
+                Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                shape = corners,
+            ) {
+                Text("逐局明细")
+            }
+        }
+    }
+}
+
+// 本场积分变化：四人各一色，只画折线不打点，横轴为逐局推进（不限局数），含 0 分线。
+@Composable
+private fun SessionTrend(g: Game) {
+    if (g.rounds.isEmpty()) return
+    val names = LocalBook.current.names(g)
+    val series =
+        remember(g) {
+            val sums = LongArray(4)
+            val lines = List(4) { mutableListOf(0L) }
+            for (r in g.rounds) {
+                for (i in 0..3) {
+                    sums[i] = Math.addExact(sums[i], r.scores[i])
+                    lines[i] += sums[i]
+                }
+            }
+            lines.map { it.toList() }
+        }
+    val all = series.flatten()
+    val low = minOf(0L, all.min())
+    val high = maxOf(0L, all.max())
+    val flat = low == high
+    val minF = if (flat) -1f else low.toFloat()
+    val maxF = if (flat) 1f else high.toFloat()
+    val span = maxF - minF
+    val rounds = g.rounds.size
+    val summary =
+        "本场积分变化，共 $rounds 局：" +
+            names.indices.joinToString("，") { names[it] + " " + series[it].last().signed() }
+    val lines = seriesColors
+    Panel {
+        Title("积分变化")
+        Note("每局结束后的累计净分")
+        Row(
+            Modifier.fillMaxWidth().height(150.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                Modifier.width(40.dp).fillMaxHeight().padding(vertical = 2.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.End,
+            ) {
+                Text(high.signed(), fontSize = 11.sp, color = colors.onSurfaceVariant)
+                Text(low.signed(), fontSize = 11.sp, color = colors.onSurfaceVariant)
+            }
+            Spacer(Modifier.width(6.dp))
+            val gridColor = colors.outlineVariant
+            Canvas(
+                Modifier.weight(1f).fillMaxHeight().semantics {
+                    contentDescription = summary
+                }
+            ) {
+                val padY = 8.dp.toPx()
+                val padX = 6.dp.toPx()
+                val plotTop = padY
+                val plotBottom = size.height - padY
+                val plotHeight = plotBottom - plotTop
+                val startX = padX
+                val endX = size.width - padX
+                val plotWidth = endX - startX
+                fun xAt(i: Int) = startX + plotWidth * i / rounds
+                fun yAt(v: Float) = plotTop + (maxF - v) / span * plotHeight
+                drawLine(
+                    gridColor,
+                    Offset(startX, yAt(0f)),
+                    Offset(endX, yAt(0f)),
+                    1.dp.toPx(),
+                    pathEffect =
+                        PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 6.dp.toPx())),
+                )
+                for (seat in 0..3) {
+                    val path = Path()
+                    series[seat].forEachIndexed { i, v ->
+                        val x = xAt(i)
+                        val y = yAt(v.toFloat())
+                        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    }
+                    drawPath(
+                        path,
+                        lines[seat],
+                        style =
+                            Stroke(
+                                width = 2.5.dp.toPx(),
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round,
+                            ),
+                    )
+                }
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(start = 46.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text("开局", fontSize = 11.sp, color = colors.onSurfaceVariant)
+            Text("第 $rounds 局", fontSize = 11.sp, color = colors.onSurfaceVariant)
+        }
+        Choices {
+            names.forEachIndexed { i, n ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(Modifier.width(14.dp).height(3.dp).background(lines[i], RoundedCornerShape(50)))
+                    Text(n, fontSize = 13.sp, color = colors.onSurfaceVariant)
+                }
             }
         }
     }
@@ -276,27 +419,7 @@ fun Details(
                     Link(if (expanded) "收起" else "展开") { expanded = !expanded }
                 }
                 Note(r.result?.describe(names) ?: "进行中")
-                // 四人局净分：红绿浅底标签包裹名字与得失，底色低透明度、文字全饱和。
-                Choices {
-                    names.forEachIndexed { i, n ->
-                        val v = r.scores[i]
-                        val (bg, fg) =
-                            when {
-                                v > 0 -> colors.primary.copy(alpha = 0.14f) to colors.primary
-                                v < 0 -> colors.error.copy(alpha = 0.14f) to colors.error
-                                else -> colors.secondaryContainer to colors.onSurface
-                            }
-                        Surface(shape = RoundedCornerShape(8.dp), color = bg) {
-                            Text(
-                                n + " " + v.signed(),
-                                Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = fg,
-                            )
-                        }
-                    }
-                }
+                Choices { names.forEachIndexed { i, n -> ScoreTag(n, r.scores[i]) } }
                 if (expanded) {
                     r.entries.forEachIndexed { j, entry ->
                         HorizontalDivider()

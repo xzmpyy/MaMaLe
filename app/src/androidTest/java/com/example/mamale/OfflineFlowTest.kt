@@ -69,7 +69,7 @@ class OfflineFlowTest {
         tap("确认结算并锁定")
         wait("开始一场")
         tap("历史")
-        tap("小林、阿文、老王、豆豆")
+        ui.onNodeWithText("查看结算", substring = true).performClick()
         wait("已结算")
         tap("逐局明细", true)
         wait("第 1 局 · 小林坐庄 · 底分 1")

@@ -12,11 +12,13 @@ import androidx.compose.ui.unit.*
 import com.example.mamale.domain.*
 
 @Composable
-fun RuleInfo(r: Rule) {
+fun RuleInfo(r: Rule, summary: Boolean = true) {
     var show by rememberSaveable { mutableStateOf(false) }
-    Note("庄家 ×${r.dealer}  ·  " + (r.cap?.let { "胡牌封顶 ×$it" } ?: "不封顶"))
+    val head = "庄家 ×${r.dealer}  ·  " + (r.cap?.let { "胡牌封顶 ×$it" } ?: "不封顶")
+    if (summary) Note(head)
     Link(if (show) "收起规则" else "查看规则") { show = !show }
     if (show) {
+        if (!summary) Note(head)
         Text(r.factors.entries.joinToString("   ") { it.key.label + " ×" + it.value })
         r.groups.forEach { g ->
             Note(g.name + (if (g.multi) " · 多选" else " · 单选") + if (g.required) " · 必选" else "")

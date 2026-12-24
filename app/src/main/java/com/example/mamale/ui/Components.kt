@@ -37,6 +37,8 @@ val light =
         outlineVariant = Color(0xFFD5D9D1),
         secondaryContainer = Color(0xFFE1E9E2),
         onSecondaryContainer = Color(0xFF303934),
+        secondary = Color(0xFF7B6480),
+        tertiary = Color(0xFF556E80),
         error = Color(0xFF985F59),
     )
 val dark =
@@ -52,11 +54,17 @@ val dark =
         outlineVariant = Color(0xFF454E48),
         secondaryContainer = Color(0xFF303D36),
         onSecondaryContainer = Color(0xFFEBEAE2),
+        secondary = Color(0xFFC3B1C7),
+        tertiary = Color(0xFFA9C0CF),
         error = Color(0xFFDCA8A0),
     )
 val colors
     @Composable get() = MaterialTheme.colorScheme
 val corners = RoundedCornerShape(14.dp)
+
+// 四人同场的四条折线：松烟绿、陶土红、烟雨蓝、暮紫。
+val seriesColors
+    @Composable get() = listOf(colors.primary, colors.error, colors.tertiary, colors.secondary)
 val avatars =
     listOf(
         R.drawable.avatar_01,
@@ -179,6 +187,12 @@ fun MainButton(
 @Composable
 fun Link(text: String, danger: Boolean = false, click: Action) {
     TextButton(click) { Text(text, color = if (danger) colors.error else colors.primary) }
+}
+
+// 次要文字操作，用次要文字色弱化，降低误触。
+@Composable
+fun DimLink(text: String, click: Action) {
+    TextButton(click) { Text(text, color = colors.onSurfaceVariant) }
 }
 
 @Composable

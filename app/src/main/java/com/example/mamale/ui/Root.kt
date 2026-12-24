@@ -149,7 +149,7 @@ internal fun Workspace(book: Ledger, loadDetails: suspend (Game) -> Game = { it 
                     Destination.SETUP -> CreateGame(save, goBack)
                     Destination.SUMMARY ->
                         if (history != null)
-                            Summary(history, goBack, { page = Destination.PAST_DETAILS })
+                            HistorySummary(history, loadDetails, goBack) { page = Destination.PAST_DETAILS }
                         else LaunchedEffect(Unit) { root() }
                     Destination.PAST_DETAILS ->
                         if (history != null) HistoryDetails(history, loadDetails, goBack)
@@ -220,4 +220,14 @@ private fun HistoryDetails(game: Game, load: suspend (Game) -> Game, back: Actio
     val full = result?.getOrNull()
     if (full != null) Details(full, back)
     else Page("逐局明细", back) { Note(if (result == null) "正在读取…" else "明细读取失败，请返回重试") }
+}
+
+// 已结算详情需要逐局明细来绘制本场积分变化，因此和逐局明细一样按需读取整场。
+@Composable
+private fun HistorySummary(game: Game, load: suspend (Game) -> Game, back: Action, details: Action) {
+    var result by remember(game.id) { mutableStateOf<Result<Game>?>(null) }
+    LaunchedEffect(game.id) { result = runCatching { load(game) } }
+    val full = result?.getOrNull()
+    if (full != null) Summary(full, back, details)
+    else Page("已结算", back) { Note(if (result == null) "正在读取…" else "明细读取失败，请返回重试") }
 }

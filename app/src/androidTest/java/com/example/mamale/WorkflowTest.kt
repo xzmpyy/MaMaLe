@@ -74,4 +74,83 @@ class WorkflowTest {
         ui.waitForIdle()
         ui.onNodeWithText("积分走势").assertExists()
     }
+
+    @Test
+    fun trendWindowAndArchiveConfirm() {
+        val players =
+            listOf("甲", "乙", "丙", "丁").mapIndexed { i, n -> Player(name = n, avatar = i + 1) }
+        val rule = com.example.mamale.domain.Rule.beijing()
+        val table = Game(seats = players.map { it.id }, first = 0, rule = rule)
+        val games =
+            (1..12).map { i ->
+                table.start()
+                    .record(Event(Kind.DISCARD, 1, listOf(Winner(1, mapOf(0 to setOf(0)))), source = 2))
+                    .finish()
+                    .copy(id = newId(), created = i.toLong())
+            }
+        var book by
+            mutableStateOf(
+                Ledger(players, listOf(rule), games),
+            )
+        ui.setContent {
+            MaterialTheme(colorScheme = light) {
+                CompositionLocalProvider(LocalBook provides book) {
+                    Workspace(book) { new, done ->
+                        book = new
+                        done()
+                    }
+                }
+            }
+        }
+        ui.onNodeWithText("玩家").performClick()
+        ui.onNodeWithText("乙").performClick()
+        ui.waitForIdle()
+        ui.onNodeWithText("积分走势").assertExists()
+        ui.onNodeWithText("按已结算场次逐场累计 · 显示最近 10 场").assertExists()
+        ui.onNodeWithText("第 2 场").assertExists()
+        ui.onNodeWithText("第 12 场").assertExists()
+        ui.onNodeWithContentDescription("显示最近 10 场", substring = true).assertExists()
+        ui.onNodeWithText("归档玩家").performClick()
+        ui.waitForIdle()
+        ui.onNodeWithText("归档乙？").assertExists()
+        Assert.assertFalse(book.players.first { it.name == "乙" }.archived)
+        ui.onNodeWithText("归档").performClick()
+        ui.waitForIdle()
+        Assert.assertTrue(book.players.first { it.name == "乙" }.archived)
+    }
+
+    @Test
+    fun settledDetailsShowSessionTrend() {
+        val players =
+            listOf("甲", "乙", "丙", "丁").mapIndexed { i, n -> Player(name = n, avatar = i + 1) }
+        val rule = com.example.mamale.domain.Rule.beijing()
+        val table = Game(seats = players.map { it.id }, first = 0, rule = rule)
+        val closed =
+            table.start()
+                .record(Event(Kind.DISCARD, 1, listOf(Winner(1, mapOf(0 to setOf(0)))), source = 2))
+                .start()
+                .record(Event(Kind.SELF, 1, listOf(Winner(2, mapOf(0 to setOf(0))))))
+                .start()
+                .record(Event(Kind.DRAW, 1))
+                .finish()
+        var book by mutableStateOf(Ledger(players, listOf(rule), listOf(closed)))
+        ui.setContent {
+            MaterialTheme(colorScheme = light) {
+                CompositionLocalProvider(LocalBook provides book) {
+                    Workspace(book) { new, done ->
+                        book = new
+                        done()
+                    }
+                }
+            }
+        }
+        ui.onNodeWithText("历史").performClick()
+        ui.onNodeWithText("查看结算", substring = true).performClick()
+        ui.waitUntil(5000) {
+            ui.onAllNodesWithText("积分变化").fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNodeWithContentDescription("本场积分变化", substring = true).assertExists()
+        ui.onNodeWithText("第 3 局").assertExists()
+        ui.onNodeWithText("逐局明细").assertExists()
+    }
 }
