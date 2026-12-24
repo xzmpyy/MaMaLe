@@ -15,6 +15,8 @@ import com.example.mamale.AppModel
 import com.example.mamale.R
 import com.example.mamale.domain.*
 
+internal val LocalReset = staticCompositionLocalOf<Action> { { error("未配置重置操作") } }
+
 enum class Destination(val title: String) {
     BOARD("记分"),
     PLAYERS("玩家"),
@@ -54,10 +56,27 @@ fun Mamale(vm: AppModel) {
         Surface(Modifier.fillMaxSize(), color = colors.background) {
             Box(Modifier.fillMaxSize()) {
                 if (book != null)
-                    CompositionLocalProvider(LocalBook provides book) {
-                        Workspace(book, vm::details, vm::save)
+                    CompositionLocalProvider(
+                        LocalBook provides book,
+                        LocalReset provides vm::reset,
+                    ) {
+                        key(state.generation) { Workspace(book, vm::details, vm::save) }
                     }
-                if (state.busy) {
+                if (state.resetting) {
+                    AlertDialog(
+                        onDismissRequest = {},
+                        confirmButton = {},
+                        text = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            ) {
+                                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
+                                Text("正在恢复初始设置…")
+                            }
+                        },
+                    )
+                } else if (state.busy) {
                     BackHandler {}
                     Box(
                         Modifier.fillMaxSize().clickable(enabled = false) {},

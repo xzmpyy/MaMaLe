@@ -38,8 +38,13 @@ class LocalStore(context: Context, name: String? = "mamale.db") :
             """CREATE TABLE rounds(game TEXT REFERENCES games ON DELETE CASCADE,
             seq INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(game,seq))"""
         )
+        db.insertPreset()
+    }
+
+    private fun SQLiteDatabase.insertPreset(): Rule {
         val rule = Rule.beijing()
-        db.execSQL("INSERT INTO rules VALUES(?,?)", arrayOf(rule.id, json.encodeToString(rule)))
+        execSQL("INSERT INTO rules VALUES(?,?)", arrayOf(rule.id, json.encodeToString(rule)))
+        return rule
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -104,16 +109,34 @@ class LocalStore(context: Context, name: String? = "mamale.db") :
             )
         }
 
+    private fun SQLiteDatabase.advanceRevision(theme: Int) {
+        compileStatement("UPDATE settings SET theme=?,revision=revision+1 WHERE revision=?").use {
+            it.bindLong(1, theme.toLong())
+            it.bindLong(2, revision)
+            check(it.executeUpdateDelete() == 1) { "数据已更新，请重新打开应用" }
+        }
+    }
+
+    @Synchronized
+    fun reset(): Ledger {
+        val fresh =
+            writableDatabase.transaction {
+                advanceRevision(0)
+                // 座次和逐局记录由外键级联删除。
+                delete("games", null, null)
+                delete("players", null, null)
+                delete("rules", null, null)
+                Ledger(emptyList(), listOf(insertPreset()), emptyList())
+            }
+        revision++
+        return fresh
+    }
+
     // Compare-and-swap guards against a stale activity writing after another one.
     @Synchronized
     fun save(old: Ledger, next: Ledger) {
         writableDatabase.transaction {
-            compileStatement("UPDATE settings SET theme=?,revision=revision+1 WHERE revision=?")
-                .use {
-                    it.bindLong(1, next.theme.toLong())
-                    it.bindLong(2, revision)
-                    check(it.executeUpdateDelete() == 1) { "数据已更新，请重新打开应用" }
-                }
+            advanceRevision(next.theme)
             val previous = old.games.associateBy { it.id }
             val updated = next.games.associateBy { it.id }
             previous.forEach { (id, game) ->

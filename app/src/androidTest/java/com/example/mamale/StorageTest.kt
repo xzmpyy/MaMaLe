@@ -263,4 +263,61 @@ class StorageTest {
             context.deleteDatabase(name)
         }
     }
+
+    @Test
+    fun resetIsAtomicAndRestoresDefaults() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "reset-" + newId() + ".db"
+        try {
+            val fresh =
+                LocalStore(context, name).use { store ->
+                    val initial = store.load()
+                    val players =
+                        (1..5).map { Player(name = "测试$it", avatar = it, archived = it == 5) }
+                    val custom = Rule(name = "测试玩法")
+                    val g =
+                        Game(seats = players.take(4).map { it.id }, first = 0, rule = custom)
+                            .start()
+                            .record(Event(Kind.DARK, 1, listOf(Winner(1))))
+                    val next =
+                        Ledger(
+                            players,
+                            listOf(custom),
+                            listOf(g, g.copy(id = newId(), created = g.created - 1).finish()),
+                            2,
+                        )
+                    LocalStore(context, name).use { stale ->
+                        stale.load()
+                        store.save(initial, next)
+                        assertTrue(runCatching { stale.reset() }.isFailure)
+                    }
+                    val db = store.writableDatabase
+                    db.execSQL(
+                        "CREATE TEMP TRIGGER reject_reset BEFORE INSERT ON rules BEGIN SELECT RAISE(ABORT,'test'); END"
+                    )
+                    assertTrue(runCatching { store.reset() }.isFailure)
+                    assertEquals(next, store.load())
+                    db.execSQL("DROP TRIGGER reject_reset")
+                    val cleared = store.reset()
+                    assertEquals(
+                        Ledger(
+                            emptyList(),
+                            listOf(Rule.beijing().copy(id = cleared.rules.single().id)),
+                            emptyList(),
+                        ),
+                        cleared,
+                    )
+                    for (table in listOf("rounds", "seats", "games", "players")) {
+                        db.rawQuery("SELECT count(*) FROM $table", null).use {
+                            assertTrue(it.moveToFirst())
+                            assertEquals(0, it.getInt(0))
+                        }
+                    }
+                    cleared
+                }
+            LocalStore(context, name).use { assertEquals(fresh, it.load()) }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
 }

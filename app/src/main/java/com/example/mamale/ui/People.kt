@@ -32,6 +32,33 @@ private fun PlayerForm(old: Player?, save: Save, close: Action, done: (Player) -
             name = name.trim(),
             avatar = avatar,
         )
+    val reset = LocalReset.current
+    val trigger = old == null && (player.name == "重置" || player.name == "reset")
+    var confirming by remember { mutableStateOf(false) }
+    if (confirming && trigger) {
+        AlertDialog(
+            onDismissRequest = { confirming = false },
+            title = { Text("清空全部数据并重置？") },
+            text = {
+                Text(
+                    "将永久删除本机的 ${book.players.size} 位玩家（含归档）、${book.games.size} 场牌局（含进行中和已结算）、全部积分记录和自定义玩法。\n\n仅保留默认北京麻将，主题恢复为跟随系统。此操作无法撤销。"
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirming = false
+                        close()
+                        reset()
+                    }
+                ) {
+                    Text("清空并重置", color = colors.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirming = false }) { Text("取消") } },
+        )
+        return
+    }
     val check = runCatching { book.savePlayer(player) }
     AlertDialog(
         close,
@@ -39,7 +66,7 @@ private fun PlayerForm(old: Player?, save: Save, close: Action, done: (Player) -
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Field("昵称", name) { name = it }
-                if (name.isNotEmpty() && check.isFailure)
+                if (!trigger && name.isNotEmpty() && check.isFailure)
                     Text(check.exceptionOrNull()?.message.orEmpty(), color = colors.error)
                 Note(if (old == null) "选一个头像" else "历史记录也会显示新昵称和头像")
                 LazyVerticalGrid(GridCells.Adaptive(48.dp), Modifier.heightIn(max = 330.dp)) {
@@ -62,7 +89,10 @@ private fun PlayerForm(old: Player?, save: Save, close: Action, done: (Player) -
             }
         },
         confirmButton = {
-            Button({ save(check.getOrThrow()) { done(player) } }, enabled = check.isSuccess) {
+            Button(
+                { if (trigger) confirming = true else save(check.getOrThrow()) { done(player) } },
+                enabled = trigger || check.isSuccess,
+            ) {
                 Text("保存")
             }
         },

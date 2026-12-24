@@ -109,6 +109,9 @@ class WorkflowTest {
         ui.onNodeWithText("按已结算场次逐场累计 · 显示最近 10 场").assertExists()
         ui.onNodeWithText("第 2 场").assertExists()
         ui.onNodeWithText("第 12 场").assertExists()
+        ui.onNodeWithText("+12").assertExists()
+        ui.onNodeWithText("最高", substring = true).assertDoesNotExist()
+        ui.onNodeWithText("最低", substring = true).assertDoesNotExist()
         ui.onNodeWithContentDescription("显示最近 10 场", substring = true).assertExists()
         ui.onNodeWithText("归档玩家").performClick()
         ui.waitForIdle()
@@ -157,6 +160,8 @@ class WorkflowTest {
         ui.waitUntil(5000) { ui.onAllNodesWithText("积分变化").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithContentDescription("本场积分变化", substring = true).assertExists()
         ui.onNodeWithText("第 3 局").assertExists()
+        ui.onNodeWithText("最高", substring = true).assertDoesNotExist()
+        ui.onNodeWithText("最低", substring = true).assertDoesNotExist()
         val focus = ui.onNode(hasText("甲") and hasClickAction())
         focus.performScrollTo().performClick().assertIsSelected()
         focus.performClick().assertIsNotSelected()

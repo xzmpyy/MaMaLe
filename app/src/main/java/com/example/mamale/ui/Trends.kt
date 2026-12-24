@@ -112,11 +112,6 @@ internal fun TrendChart(points: List<BigInteger>) {
     )
 }
 
-private fun axis(v: BigInteger): String {
-    if (v.abs() < 100000.toBigInteger()) return v.toString()
-    return java.lang.String.format(java.util.Locale.ROOT, "%.2g", v.toDouble())
-}
-
 @Composable
 private fun Plot(
     data: List<List<BigInteger>>,
@@ -133,45 +128,28 @@ private fun Plot(
     val loss = colors.error
     val gain = colors.primary
     val single = data.size == 1
-    val flat = range.high == range.low
     val zero =
         when {
             range.low.signum() > 0 -> 1f
             range.high.signum() < 0 -> 0f
             else -> range.position(BigInteger.ZERO)
         }
-    val relative = !flat && axis(range.low) == axis(range.high)
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        if (relative) Note("相对最低值 ${range.low.signed()} 的变化")
-
-        Row(Modifier.fillMaxWidth().height(174.dp)) {
-            Box(Modifier.width(52.dp).fillMaxHeight().padding(end = 6.dp)) {
-                @Composable
-                fun tick(label: String, align: Alignment) {
-                    Text(
-                        label,
-                        Modifier.align(align),
-                        color = neutral,
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp,
-                        maxLines = 1,
-                    )
-                }
-                if (flat) tick(axis(range.high), Alignment.CenterEnd)
-                else {
-                    tick(
-                        axis(if (relative) range.high - range.low else range.high),
-                        Alignment.TopEnd,
-                    )
-                    tick(if (relative) "0" else axis(range.low), Alignment.BottomEnd)
-                    if (zero in 0.15f..0.85f) tick("0", BiasAlignment(1f, zero * 2 - 1))
-                }
+        val plotHeight = 150.dp
+        Box(Modifier.fillMaxWidth().height(plotHeight + 20.dp)) {
+            if (zero in 0.08f..0.92f) {
+                for (side in listOf(-1f, 1f)) Text(
+                    "0",
+                    Modifier.align(BiasAlignment(side, zero * 2 - 1)),
+                    color = neutral,
+                    fontSize = 10.sp,
+                    lineHeight = 16.sp,
+                )
             }
-            Canvas(
-                Modifier.weight(1f)
-                    .fillMaxHeight()
-                    .padding(horizontal = 5.dp, vertical = 8.dp)
-                    .semantics { contentDescription = summary }
+            SmoothCanvas(
+                Modifier.fillMaxSize().padding(horizontal = 13.dp, vertical = 10.dp).semantics {
+                    contentDescription = summary
+                }
             ) {
                 val w = size.width
                 val h = size.height
@@ -277,9 +255,32 @@ private fun Plot(
                     }
                 }
             }
+            if (single) {
+                val latest = data.single().last()
+                val fraction = range.position(latest)
+                val tone = latest.scoreColor()
+                // 跟随末点，在绘图区内侧留出圆点和光晕的空间。
+                Text(
+                    latest.signed(),
+                    modifier =
+                        Modifier.align(Alignment.TopEnd)
+                            .offset(y = 10.dp + plotHeight * fraction)
+                            .graphicsLayer {
+                                translationY =
+                                    if (fraction > .5f) -size.height - 13.dp.toPx()
+                                    else 13.dp.toPx()
+                            }
+                            .background(surface, RoundedCornerShape(7.dp))
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                    color = tone,
+                    fontSize = 13.sp,
+                    lineHeight = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
         }
         Row(
-            Modifier.fillMaxWidth().padding(start = 52.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 13.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(left, fontSize = 11.sp, color = neutral)

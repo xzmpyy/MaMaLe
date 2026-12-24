@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.asStateFlow
 data class AppState(
     val ledger: Ledger? = null,
     val busy: Boolean = false,
+    val resetting: Boolean = false,
+    val generation: Long = 0,
     val error: String? = null,
 )
 
@@ -41,19 +43,25 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun run(done: () -> Unit = {}, block: () -> Ledger) {
+    fun reset() = run(resetting = true) { store.reset() }
+
+    private fun run(done: () -> Unit = {}, resetting: Boolean = false, block: () -> Ledger) {
         if (mutable.value.busy) return
-        mutable.value = mutable.value.copy(busy = true, error = null)
+        mutable.value = mutable.value.copy(busy = true, resetting = resetting, error = null)
         viewModelScope.launch {
             try {
+                val minimum = if (resetting) launch { delay(500) } else null
                 val saved = withContext(Dispatchers.IO) { block() }
-                mutable.value = AppState(saved)
+                minimum?.join()
+                mutable.value =
+                    AppState(saved, generation = mutable.value.generation + if (resetting) 1 else 0)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 mutable.value =
                     mutable.value.copy(
                         busy = false,
+                        resetting = false,
                         error =
                             if (e is IllegalArgumentException || e is IllegalStateException)
                                 e.message
